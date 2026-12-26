@@ -1,5 +1,9 @@
 /** Stable IDs are stored on disk and correspond to the sprite names in the atlas. */
 export const items = {
+    rim:'Оправа', lens:'Стекло', trunk:'Сундук', key:'Золотой ключ', treasure:'Сундук с золотом',
+    chartA:'Часть карты', chartB:'Часть карты', dial:'Корпус компаса', needle:'Стрелка',
+    setting:'Корона без камня', sapphire:'Сапфир', diadem:'Украшенная корона',
+    hull:'Корпус подлодки', periscope:'Перископ', pearlLoose:'Жемчужина', velvet:'Футляр', jewel:'Жемчужина в футляре',
     crab: 'Краб', dolphin: 'Дельфин', octopus: 'Осьминог', boat: 'Катер', sailboat: 'Парусник',
     liner: 'Лайнер', snorkel: 'Трубка', fins: 'Ласты', mask: 'Маска', bucket: 'Ведёрко',
     spade: 'Лопатка', mold: 'Формочка', umbrella: 'Зонт', hat: 'Панама', glasses: 'Тёмные очки',
@@ -35,16 +39,38 @@ export type Level = {
     shells: Item[];
     tutorial: string;
     bonus: number;
+    recipes: Recipe[];
+    reserve: Item[];
+    threshold: number;
 };
-export const CONTENT = 1;
+export const CONTENT = 2;
 function group(key: Group['key'], members: Item[], examples = 0): Group {
     return { key, members, examples, hidden: examples === 2 };
 }
 function level(id: number, name: string, place: Place, groups: Level['groups'], shells: Item[] = [],
                tutorial = '', bonus = 0): Level {
-    return { id, name, place, groups, shells, tutorial, bonus };
+    const recipes = book.filter(r => r.levels.includes(id));
+    const reserve:Item[] = id===9 ? ['coins','cup','setting','sapphire'] :
+        id===10 ? ['hull','velvet','liner'] : [];
+    return { id, name, place, groups, shells, tutorial, bonus, recipes, reserve, threshold:Math.max(2,id-5) };
 }
 
+export interface Recipe { parts:[Item,Item]; result:Item; levels:number[] }
+export const book:Recipe[]=[
+    {parts:['rim','lens'],result:'mask',levels:[6]},
+    {parts:['trunk','key'],result:'treasure',levels:[7,9]},
+    {parts:['chartA','chartB'],result:'chart',levels:[8]},
+    {parts:['dial','needle'],result:'compass',levels:[8]},
+    {parts:['setting','sapphire'],result:'diadem',levels:[9,10]},
+    {parts:['hull','periscope'],result:'submarine',levels:[10]},
+    {parts:['pearlLoose','velvet'],result:'jewel',levels:[10]},
+];
+export function ingredient(l:Level,id:Item) {
+    return l.recipes.find(r=>r.parts.includes(id));
+}
+export function rawItems(l:Level):Item[] {
+    return moves(l).reduce<Item[]>((out,key)=>out.concat(l.recipes.find(r=>r.result===key)?.parts || [key]),[]);
+}
 export const ocean: readonly Level[] = [
     level(1, 'Первый прилив', 'shore', [
         group('sand', ['bucket', 'spade', 'mold']),
@@ -77,7 +103,7 @@ export const ocean: readonly Level[] = [
         group('diving', ['fins', 'snorkel', 'mask']),
     ], ['puffer'], '', 1),
     level(7, 'Трюм с сокровищами', 'wreck', [
-        group('gold', ['coins', 'crown', 'ruby']),
+        group('gold', ['coins', 'treasure', 'ruby']),
         group('ship', ['wheel', 'anchor', 'sail']),
         group('sea', ['octopus', 'crab', 'starfish']),
     ], ['anchor', 'starfish'], 'Одна волна откроет обе раковины'),
@@ -89,13 +115,13 @@ export const ocean: readonly Level[] = [
     level(9, 'Встреча в глубине', 'deep', [
         group('fish', ['clownfish', 'butterfly', 'puffer', 'shark'], 2),
         group('mammals', ['dolphin', 'whale', 'seal', 'walrus']),
-        group('gold', ['ruby', 'coins', 'crown', 'cup']),
-    ], ['shark', 'walrus'], '', 1),
+        group('gold', ['treasure', 'diadem', 'coins', 'cup']),
+    ], ['shark', 'key'], '', 1),
     level(10, 'Последняя жемчужина', 'deep', [
         group('boats', ['boat', 'sailboat', 'liner', 'submarine'], 2),
-        group('gold', ['coins', 'crown', 'ruby', 'pearl'], 2),
+        group('gold', ['coins', 'ruby', 'diadem', 'jewel'], 2),
         group('sea', ['whale', 'octopus', 'starfish', 'walrus']),
-    ], ['submarine', 'pearl']),
+    ], ['periscope', 'pearlLoose']),
 ];
 
 export function moves(l: Level): Item[] {

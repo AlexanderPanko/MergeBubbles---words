@@ -84,7 +84,7 @@ def move(s,drag,wrong=False):
     assert res is not None,(orig,end,spec)
     if res['attempt']:
         b=res['attempt']
-        assert b['caught']==a['caught']+([] if wrong else [spec['key']])
+        assert b['caught']==a['caught']+([] if wrong or spec.get('other') else [spec['key']])
         assert b['errors']==a['errors']+int(wrong)
     else:
         assert spec['last'] and res['result']['level']==a['level']
@@ -118,7 +118,7 @@ def route(page,interrupt):
             elif interrupt and level==6 and spec['last']:
                 restart(s,'bonus')
             else:
-                time.sleep(2.5 if spec['pop'] else .72)
+                time.sleep(2.5 if spec['pop'] or level>=9 else 1.1)
             if spec['firstWave'] and level>=5:screenshot('wave-%02d'%level)
         assert s['best'][level-1]>=s['result']['stars']
         assert s['open']>=min(10,level+1)

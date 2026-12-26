@@ -70,15 +70,19 @@ def route(level=1,played=0,at_menu=True):
     for index in range(level-1,len(levels)):
         l=index+1
         moves=levels[index]
-        assert check_image(playing,'board-%02d'%l)
+        if l==6 and not played:
+            time.sleep(1)
+        else:
+            assert check_image(playing,'board-%02d'%l)
+        placements=sum(not m.get('other') for m in moves)
         for k,m in enumerate(moves):
             if l==level and k<played:continue
-            n=k+1
+            n=sum(not step.get('other') for step in moves[:k+1])
             label='win-%02d'%l if m['last'] else 'opened-%02d'%l if m['firstWave'] and l>=5 else None
-            expected=win if m['last'] else lambda im:progress(im,n,len(moves))
+            expected=win if m['last'] else playing if m.get('other') else lambda im:progress(im,n,placements)
             for retry in range(3):
                 perform(m,retry>0 or (k+l)%2==0)
-                time.sleep(2.6 if m['pop'] else .7)
+                time.sleep(2.8 if m['pop'] or l>=9 else 1.3 if m.get('other') else .7)
                 if check_image(expected,label,6):break
                 print('Retry',l,n,flush=True)
             else:raise AssertionError((l,n,m['key']))

@@ -9,7 +9,7 @@ for(let level=1;level<=10;level++){
     while(state.attempt){
         const move=next(state.attempt,390*1600/720);
         steps.push(move);
-        state=reduce(state,{type:'match',pair:{item:move.key,to:move.to},positions:{}}).state;
+        state=reduce(state,{type:'match',pair:{item:move.key,to:move.to,other:move.other},positions:{}}).state;
     }
     levels.push(steps);
 }

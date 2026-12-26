@@ -1,5 +1,5 @@
 import { canPick, CONTENT, Item, moves, ocean, owner } from './Ocean';
-import { Action, newProfile, reduce, score, State, Step } from './Rules';
+import { Action, boardKeys, partner, playable, newProfile, reduce, score, State, Step } from './Rules';
 
 export interface KV {
     getItem(key: string): string | null;
@@ -34,14 +34,20 @@ export function valid(s: State): boolean {
         !integer(a.errors, 0, idLimit) || !Array.isArray(a.caught) ||
         !a.positions || typeof a.positions !== 'object' || Array.isArray(a.positions)) return false;
     const l = ocean[a.level - 1];
+    if(!Array.isArray(a.made) || !a.misses || !integer(a.threshold,3,5) ||
+        typeof s.trained!=='boolean'||typeof a.teaching!=='boolean'||new Set(a.made).size!==a.made.length ||
+        a.made.some(id=>!l.recipes.some(r=>r.result===id)) ||
+        l.recipes.some(r=>a.caught.includes(r.result)&&!a.made.includes(r.result)) ||
+        Object.values(a.misses).some(n=>!integer(n as number,0,l.threshold-1)))return false;
     const legal = moves(l);
     if (a.caught.length >= legal.length || !a.caught.every((item, k) =>
         canPick(l, a.caught.slice(0, k), item))) return false;
-    if (a.hint !== null && (!a.hint || !canPick(l, a.caught, a.hint.item) ||
-        owner(l, a.hint.item) !== a.hint.to)) return false;
+    if(a.hint!==null && (!a.hint || !playable(l,a,a.hint.item) ||
+        (a.hint.other ? partner(l,a,a.hint.item)!==a.hint.other : owner(l,a.hint.item)!==a.hint.to)))return false;
+    const live=boardKeys(l,a);
     return (Object.keys(a.positions) as Item[]).every(i => {
         const p = a.positions[i];
-        return legal.indexOf(i) !== -1 && a.caught.indexOf(i) < 0 && p && position(p.x) && position(p.y);
+        return live.includes(i) && a.caught.indexOf(i) < 0 && p && position(p.x) && position(p.y);
     });
 }
 
@@ -65,9 +71,9 @@ function decode(raw: string): Read | null {
         if (typeof data !== 'string' || checksum(data) !== sum) return null;
         const s: State = JSON.parse(data);
         if (valid(s)) return { state: s, migrated: false };
-        // Preserve the profile if an earlier content revision cannot resume the current board.
+        // Build 0.2 starts a fresh campaign. Keep preferences only.
         if (validProfile(s) && integer(s.content, 0, CONTENT - 1)) {
-            return { state: { ...s, content: CONTENT, attempt: null, result: null }, migrated: true };
+            return { state: { ...newProfile(), rev:s.rev, sound:s.sound, vibration:s.vibration }, migrated:true };
         }
     } catch { /* The other slot may still be readable. */ }
     return null;
@@ -95,8 +101,12 @@ export class SaveGame {
             } catch { damaged = true; }
         }
         if (best) this.state = best.state;
+        if(best?.migrated){
+            try {this.commit({state:{...this.state,rev:this.state.rev+1},effect:{kind:'save'}});}
+            catch {damaged=true;}
+        }
         if (damaged) this.warning = best ? 'Восстановлено предыдущее сохранение' : 'Не удалось прочитать сохранение';
-        else if (best && best.migrated) this.warning = 'Уровни обновлены. Прогресс сохранён';
+        else if (best && best.migrated) this.warning = 'Новая версия · начинаем с первого уровня';
     }
 
     /** Throws on failure. The UI can retry the identical step without spending a second hint. */

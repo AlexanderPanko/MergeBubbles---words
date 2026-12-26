@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Field, Input, WIDTH, distance } = require('../.work/test/core/Field');
 const { ocean, moves, canPick, owner, done } = require('../.work/test/core/Ocean');
-function attempt(l, id=1) { return {id, level:l.id, errors:0, caught:[], positions:{}, hint:null}; }
+function attempt(l, id=1) { return {made:[],misses:{},threshold:4,id, level:l.id, errors:0, caught:[], positions:{}, hint:null}; }
 function check(field,a) {
     for(const b of field.bodies) {
         assert.ok(b.r>=24);
@@ -36,6 +36,17 @@ test('all 83 moves work with both gestures, including a release at the edge',()=
         const a=attempt(l,3);
         while(a.caught.length<moves(l).length) {
             const field=new Field(l,a,658), input=new Input(field);
+            const {partner}=require('../.work/test/core/Rules');
+            const part=field.bodies.find(b=>partner(l,a,b.key));
+            if(part){
+                const other=field.bodies.find(b=>b.key===partner(l,a,part.key));
+                input.grab(1,part,a);
+                if(!drag){input.release(1,part,a);input.grab(1,other,a);}
+                const res=input.release(1,other,a);
+                assert.deepEqual(res.pair,{item:part.key,other:other.key,to:-1});
+                a.made.push(l.recipes.find(r=>r.parts.includes(part.key)).result);
+                continue;
+            }
             const b=field.bodies.find(b=>canPick(l,a.caught,b.key));
             const to=owner(l,b.key);
             const target=field.box.goals[to];

@@ -37,7 +37,7 @@ test('the only playable scene has a complete set of referenced sprites, fonts an
         }
     }
 });
-test('each of the 44 transparent originals has an occupied atlas cell, icons fit the buttons sheet',async()=>{
+test('each of the transparent originals has an occupied atlas cell, icons fit the buttons sheet',async()=>{
     assert.equal(new Set(sheet).size,sheet.length);
     const ids=Object.keys(items);
     const originals=path.join(root,'art/items');

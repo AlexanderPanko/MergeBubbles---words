@@ -1,5 +1,5 @@
-import { canPick, done, Item, Level, moves } from './Ocean';
-import { Attempt, Pair, Point, Positions } from './Rules';
+import { rawItems, done, Item, Level, moves } from './Ocean';
+import { boardKeys, playable, partner, Attempt, Pair, Point, Positions } from './Rules';
 
 export const WIDTH = 390;
 export const clamp = (v: number, from: number, to: number) => Math.min(to, Math.max(from, v));
@@ -13,6 +13,9 @@ export type Layout = {
 };
 const rowsFor = (count: number) => {
     switch (count) {
+        case 1: case 2: case 3: return [count];
+        case 4: return [2,2];
+        case 5: return [2,3];
         case 6: return [3, 3];
         case 7: return [2, 3, 2];
         case 8: return [3, 2, 3];
@@ -34,8 +37,9 @@ export function layout(h: number, count: number): Layout {
         (bottom - top) / (2 * rows.length) - 2);
     return { h, goals, textY, top, bottom, hintY: h - 48 - extra * .062, radius };
 }
-function shuffle(l: Level, id: number): Item[] {
-    const arr = moves(l);
+function shuffle(l: Level, a: Attempt): Item[] {
+    const id=a.id;
+    const arr=l.recipes.length?boardKeys(l,a):moves(l);
     let seed = (l.id * 1237 + id * 31 + 79) >>> 0;
     for (let k = arr.length - 1; k > 0; k--) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -47,10 +51,16 @@ function shuffle(l: Level, id: number): Item[] {
         const from = arr.indexOf('bucket');
         [arr[from], arr[4]] = [arr[4], arr[from]];
     }
+    if(a.teaching){
+        for(const [key,pos] of [['lens',3],['rim',5]] as const){
+            const from=arr.indexOf(key);
+            [arr[from],arr[pos]]=[arr[pos],arr[from]];
+        }
+    }
     return arr;
 }
 function makeBodies(l: Level, a: Attempt, box: Layout): Body[] {
-    const order = shuffle(l, a.id);
+    const order = shuffle(l, a);
     const rows = rowsFor(order.length);
     const list: Body[] = [];
     const radius = box.radius;
@@ -111,12 +121,21 @@ export class Field {
     private drift = 0;
     private accumulator = 0;
     constructor(readonly level: Level, a: Attempt, height: number) {
-        this.box = layout(height, moves(level).length);
+        this.box = layout(height, rawItems(level).length-level.reserve.length);
         this.bodies = makeBodies(level, a, this.box);
         this.separate(30);
         // Fall back to the original non-overlapping layout on extreme aspect changes.
         if (this.bodies.some((b,i) => this.bodies.some((o,k) => i !== k && distance(b,o) < b.r+o.r-.1))) {
             for (const b of this.bodies) { b.x = b.home.x; b.y = b.home.y; }
+            this.separate(20);
+        }
+    }
+    sync(a:Attempt) {
+        const updated=makeBodies(this.level,a,this.box);
+        this.bodies.splice(0,this.bodies.length,...updated);
+        this.separate(30);
+        if(this.bodies.some((b,i)=>this.bodies.some((o,j)=>j!==i&&distance(b,o)<b.r+o.r-1))){
+            for(const b of this.bodies){b.x=b.home.x;b.y=b.home.y;}
             this.separate(20);
         }
     }
@@ -203,7 +222,7 @@ export class Input {
     grab(id: number, p: Point, a: Attempt): 'grab' | 'shell' | 'other' | 'busy' {
         if (this.active) return 'busy';
         const body = this.field.itemAt(p);
-        if (body && !canPick(this.field.level, a.caught, body.key)) return 'shell';
+        if (body && !playable(this.field.level,a,body.key)) return 'shell';
         const target = this.field.target(p,a);
         this.active = {id, item: body ? body.key : null, origin: p, point: p, target, dragging: false};
         return body ? 'grab' : 'other';
@@ -224,11 +243,20 @@ export class Input {
         const to = this.hover;
         this.active=null; this.hover=-1;
         if (d.item && !d.dragging) {
+            if(selected && partner(this.field.level,a,selected)===d.item){
+                this.selected=null;
+                return {kind:'pair',pair:{item:selected,to:-1,other:d.item},from:d.origin};
+            }
             this.selected = selected === d.item ? null : d.item;
             return { kind: 'tap' };
         }
         this.selected=null;
         if (d.item && d.dragging && to >= 0) return { kind: 'pair', pair: { item:d.item, to }, from: p };
+        if(d.item && d.dragging){
+            const target=this.field.itemAt(p);
+            if(target && target.key!==d.item && playable(this.field.level,a,target.key))
+                return {kind:'pair',pair:{item:d.item,to:-1,other:target.key},from:p};
+        }
         if (selected && !d.item && !d.dragging && d.target >= 0 && this.field.target(p,a) === d.target) {
             const body = this.field.bodies.find(b=>b.key === selected);
             if (body) return { kind:'pair', pair: { item:selected, to:d.target }, from:{ x:body.x,y:body.y } };

@@ -1,13 +1,17 @@
-import { canPick, CONTENT, done, filled, hasWave, Item, Level, moves, ocean, owner } from './Ocean';
+import { ingredient, rawItems, isLocked, CONTENT, done, filled, hasWave, Item, Level, moves, ocean, owner } from './Ocean';
 
 export type Point = { x: number; y: number };
 export type Positions = Partial<Record<Item, Point>>;
-export type Pair = { item: Item; to: number };
+export type Pair = { item: Item; to: number; other?:Item };
 export interface Attempt {
     id: number;
     level: number;
     errors: number;
     caught: Item[];
+    made: Item[];
+    misses: Partial<Record<Item,number>>;
+    threshold: number;
+    teaching: boolean;
     hint: Pair | null;
     positions: Positions;
 }
@@ -20,6 +24,7 @@ export interface Result {
     first: boolean;
 }
 export interface State {
+    trained:boolean;
     format: 1;
     content: number;
     rev: number;
@@ -33,15 +38,18 @@ export interface State {
     result: Result | null;
 }
 export type Action =
-    | { type: 'start'; level: number }
+    | { type: 'start'; level: number; threshold?: number }
     | { type: 'toggle'; key: 'sound' | 'vibration' }
     | { type: 'dismiss' }
     | { type: 'checkpoint'; positions: Positions }
     | { type: 'hint'; visible: Item[]; prefer?: Item; positions: Positions }
     | { type: 'match'; pair: Pair; positions: Positions };
 export interface Effect {
-    kind: 'start' | 'hint' | 'error' | 'correct' | 'pop' | 'save' | 'setting' | 'dismiss';
+    kind: 'merge' | 'bounce' | 'start' | 'hint' | 'error' | 'correct' | 'pop' | 'save' | 'setting' | 'dismiss';
     pair?: Pair;
+    resultItem?: Item;
+    refill?: boolean;
+    auto?: Pair;
     released?: Item[];
     revealed?: boolean;
     firstPop?: boolean;
@@ -49,7 +57,7 @@ export interface Effect {
 export interface Step { state: State; effect: Effect }
 
 export function newProfile(): State {
-    return { format: 1, content: CONTENT, rev: 0, sound: true, vibration: true, hints: 5,
+    return { trained:false, format: 1, content: CONTENT, rev: 0, sound: true, vibration: true, hints: 5,
         best: ocean.map(() => 0), rewards: [], open: 1, attempt: null, result: null };
 }
 export function score(errors: number) {
@@ -64,16 +72,40 @@ export function nextReward(s: State) {
 export function goal(l: Level, a: Attempt, index: number) {
     return filled(l.groups[index], a.caught);
 }
+// A wave consumes the whole reserve atomically. Each merge and each catch free one slot.
+export function stocked(l:Level,a:Attempt) {
+    return l.reserve.length>0 && 8-a.caught.length-a.made.length>a.threshold;
+}
+export function boardKeys(l:Level,a:Attempt):Item[] {
+    const waiting=stocked(l,a);
+    return rawItems(l).filter(id=>{
+        const r=ingredient(l,id);
+        return !(waiting && l.reserve.includes(id)) && !(r && a.made.includes(r.result));
+    }).concat(a.made).filter(id=>!a.caught.includes(id));
+}
+export function playable(l:Level,a:Attempt,id:Item) {
+    return (!a.teaching || id==='rim'||id==='lens') && !isLocked(l,a.caught,id) && boardKeys(l,a).includes(id);
+}
+export function partner(l:Level,a:Attempt,id:Item) {
+    const other=ingredient(l,id)?.parts.find(i=>i!==id);
+    return other && playable(l,a,other) && playable(l,a,id) ? other : undefined;
+}
 export function proposedHint(l: Level, a: Attempt, visible: Item[], prefer?: Item): Pair | null {
     if (a.hint) return a.hint;
     // Prefer a selected item, then the group closest to bursting, so a wave is easy to discover.
-    const options = moves(l).filter(i => canPick(l, a.caught, i) && visible.indexOf(i) !== -1);
+    const options = boardKeys(l,a).filter(i => playable(l,a,i) && visible.includes(i));
+    const recipes = options.filter(i=>{const mate=partner(l,a,i);return mate && visible.includes(mate);});
+    const ready = options.filter(i=>owner(l,i)>=0);
+    if(recipes.length && (!ready.length || (prefer && recipes.includes(prefer)))) {
+        const item=prefer && recipes.includes(prefer)?prefer:recipes[0];
+        return {item,other:partner(l,a,item),to:-1};
+    }
     const cost = (i: Item) => {
         const to = owner(l, i);
         return (i === prefer ? -10 : 0) + l.groups[to].members.length - goal(l, a, to).length;
     };
-    if (!options.length) return null;
-    const item = options.reduce((x, y) => cost(y) < cost(x) ? y : x);
+    if (!ready.length) return null;
+    const item = ready.reduce((x, y) => cost(y) < cost(x) ? y : x);
     return { item, to: owner(l, item) };
 }
 function victory(s: State, l: Level, a: Attempt, rev: number): State {
@@ -104,7 +136,8 @@ export function reduce(s: State, action: Action, expectedRev = s.rev): Step | nu
     }
     if (action.type === 'start') {
         if (!Number.isInteger(action.level) || action.level < 1 || action.level > s.open) return null;
-        const attempt: Attempt = { id: rev, level: action.level, errors: 0, caught: [], hint: null, positions: {} };
+        const attempt: Attempt = { made:[], misses:{}, threshold:action.threshold??4,
+            teaching:action.level===6 && !s.trained, id: rev, level: action.level, errors: 0, caught: [], hint: null, positions: {} };
         return { state: { ...s, rev, attempt, result: null }, effect: { kind: 'start' } };
     }
     if (!s.attempt) return null;
@@ -114,16 +147,42 @@ export function reduce(s: State, action: Action, expectedRev = s.rev): Step | nu
         return { state: { ...s, rev, attempt: a }, effect: { kind: 'save' } };
     }
     if (action.type === 'hint') {
-        if (a.hint || !s.hints) return null;
+        if (a.teaching || a.hint || !s.hints) return null;
         const pair = proposedHint(l, a, action.visible, action.prefer);
         if (!pair) return null;
         a.hint = pair;
         return { state: { ...s, rev, attempt: a, hints: s.hints - 1 }, effect: { kind: 'hint', pair } };
     }
 
-    const { item, to } = action.pair;
+    const { item, to, other } = action.pair;
+    if(!playable(l,a,item))return null;
+    const pending=stocked(l,a);
+    const recipe=ingredient(l,item);
+    if(other!==undefined && (item===other || !playable(l,a,other)))return null;
+    if(other && recipe && recipe.parts.includes(other)){
+        a.hint=null;
+        a.made=a.made.concat(recipe.result);
+        const pos=a.positions[other];
+        if(pos)a.positions[recipe.result]=pos;
+        delete a.positions[item];delete a.positions[other];
+        a.teaching=false;
+        return {state:{...s,rev,attempt:a,trained:s.trained||s.attempt.teaching},
+            effect:{kind:'merge',pair:action.pair,resultItem:recipe.result,refill:pending&&!stocked(l,a)}};
+    }
+    if(a.teaching)return null;
+    if(recipe || other){
+        if(!other && (!l.groups[to] || done(l.groups[to],a.caught)))return null;
+        const mate=partner(l,a,item);
+        const effect:Effect={kind:'bounce',pair:action.pair};
+        if(recipe && mate){
+            const n=(a.misses[recipe.result]||0)+1;
+            a.misses={...a.misses,[recipe.result]:n%l.threshold};
+            if(n>=l.threshold)effect.auto={item,to:-1,other:mate};
+        }
+        return {state:{...s,rev,attempt:a},effect};
+    }
     const g = l.groups[to];
-    if (!g || done(g, a.caught) || !canPick(l, a.caught, item)) return null;
+    if (!g || done(g, a.caught)) return null;
     a.hint = null;
     if (owner(l, item) !== to) {
         a.errors += 1;
@@ -136,7 +195,7 @@ export function reduce(s: State, action: Action, expectedRev = s.rev): Step | nu
     const pop = done(g, a.caught);
     const released = pop && !beforeWave ? l.shells.slice() : [];
     const effect: Effect = { kind: pop ? 'pop' : 'correct', pair: action.pair, released, revealed,
-        firstPop: pop && !beforeWave };
+        refill:pending&&!stocked(l,a), firstPop: pop && !beforeWave };
     const state = a.caught.length === moves(l).length
         ? victory(s, l, a, rev) : { ...s, rev, attempt: a };
     return { state, effect };

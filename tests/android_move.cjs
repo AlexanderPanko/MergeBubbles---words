@@ -2,10 +2,13 @@
 const fs = require('node:fs');
 const {Field} = require('../.work/test/core/Field');
 const {moves, owner, ocean, canPick, done, hasWave} = require('../.work/test/core/Ocean');
+const {boardKeys,proposedHint}=require('../.work/test/core/Rules');
 function next(a, height) {
     const l=ocean[a.level-1];
     const field = new Field(l,a,height);
-    const key = a.hint?.item || moves(l).find(i=>canPick(l,a.caught,i));
+    const {item:key,other}=proposedHint(l,a,boardKeys(l,a));
+    if(other)return {key,other,to:-1,from:field.bodies.find(b=>b.key===key).home,
+        goal:field.bodies.find(b=>b.key===other).home,last:false,pop:false,firstWave:false};
     const to = owner(l,key);
     const from = field.bodies.find(b=>b.key===key).home;
     const goal = field.box.goals[to];

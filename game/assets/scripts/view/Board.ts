@@ -1,7 +1,7 @@
 import { Graphics, Label, Node, Sprite, UITransform } from 'cc';
 import { Body, clamp, Field, Input } from '../core/Field';
-import { done, filled, hasWave, isLocked, Item, items, label, Level, moves, ocean } from '../core/Ocean';
-import { Action, Attempt, nextReward, Point, Positions, score, State, Step } from '../core/Rules';
+import { ingredient, done, filled, hasWave, isLocked, Item, items, label, Level, moves, ocean } from '../core/Ocean';
+import { boardKeys, Pair, partner, stocked, Action, Attempt, nextReward, Point, Positions, score, State, Step } from '../core/Rules';
 import { alpha, at, circle, clear, color, group, honey, navy, paint, pill, ring, scale, UI, white } from './UI';
 import { Journal } from '../core/Storage';
 
@@ -15,7 +15,7 @@ export interface BoardPort {
 }
 interface ItemView {
     root:Node; glass:Node; picture:Node; selected:Node; guide:Node;
-    shell?:Node; lock?:Node; glow?:Node;
+    marker?:Node; shell?:Node; lock?:Node; glow?:Node;
 }
 interface TargetView { root:Node; face:Node; hover:Node; guide:Node; bad:Node; }
 interface Animation {
@@ -95,6 +95,13 @@ export class Board {
 
         for(const b of this.field.bodies) this.makeBubble(b);
         this.effects=paint(root,0,0,'Water');
+        if(this.a.teaching){
+            this.shade=pill(root,195,height/2,390,height,'#001d43',155,'',0,0);
+            for(const id of ['lens','rim'] as Item[])this.items.get(id)!.root.setSiblingIndex(root.children.length-1);
+            this.instruction.node.setSiblingIndex(root.children.length-1);
+        }
+        this.link=paint(root,0,0,'Links');
+        if(this.a.teaching)this.hand=ui.image(root,'glove',0,0,70);
         if (this.level.id===1 && !this.a.caught.length && !this.a.hint && !this.a.errors && !state.best[0]) {
             const demo=group(root,'Tutorial');
             const trail=paint(demo);
@@ -109,6 +116,138 @@ export class Board {
             this.demo={root:demo,hand,ghost,trail};
         }
         this.render();
+    }
+
+    private link:Graphics;
+    private hand?:Node;
+    private shade?:Node;
+    private rising:{t:number;keys:Item[]}|null=null;
+    private auto?:Pair;
+    private autoUntil=0;
+    private reaction?:{t:number;pair:Pair;from:Point;step:Step;created:boolean;extra?:Node};
+    private body(id:Item){return this.field.bodies.find(b=>b.key===id)!;}
+    private refresh(refill=false){
+        const {field,a}=this;
+        field.sync({...a,positions:this.positions()});
+        const live=new Set(field.bodies.map(b=>b.key));
+        this.items.forEach((v,key)=>{
+            if(!live.has(key)){v.root.destroy();this.items.delete(key);}
+        });
+        for(const b of field.bodies)if(!this.items.has(b.key))this.makeBubble(b);
+        if(refill){
+            this.rising={t:0,keys:this.level.reserve};
+            for(const id of this.level.reserve)this.items.get(id)!.root.active=false;
+        }
+    }
+    private drawGuidance(){
+        const {field,a,input}=this, g=this.link;
+        g.clear();
+        if(stocked(this.level,a)){
+            for(let i=0;i<7;i++){
+                const t=(this.age*.54+i*.311)%1;
+                g.fillColor=color('#a6faff',Math.round(155*Math.sin(t*Math.PI)));
+                g.circle(15+(i*83)%355+Math.sin(t*7)*4,-field.box.bottom-10+t*52,1.3+(i%3));g.fill();
+            }
+        }
+        const teach=a.teaching;
+        const guide=teach?{item:'lens' as Item,other:'rim' as Item}:this.autoUntil>this.age?this.auto:a.hint;
+        if(this.hand)this.hand.active=teach&&!input.active&&!input.selected;
+        if(this.shade)this.shade.active=teach;
+        if(!guide?.other || this.reaction || this.animation || this.rising)return;
+        const x=this.body(guide.item),y=this.body(guide.other);
+        if(!x||!y)return;
+        const pulse=1+.045*Math.sin(this.age*7);
+        for(const b of [x,y]){
+            const v=this.items.get(b.key)!;
+            v.guide.active=true;
+            scale(v.guide,pulse);
+            if(!input.active)scale(v.root,pulse);
+        }
+        if(input.active?.dragging)return;
+        const length=Math.hypot(y.x-x.x,y.y-x.y);
+        g.fillColor=color('#ffdc56');
+        for(let d=x.r+6+(this.age*14)%9;d<length-y.r-3;d+=9){
+            g.circle(mix(x.x,y.x,d/length),-mix(x.y,y.y,d/length),2.1);g.fill();
+        }
+        if(teach&&this.hand){
+            const taps=this.guideAge%5.6>=2.8;
+            const phase=this.guideAge%2.8;
+            const f=clamp((phase-.48)/1.44,0,1),u=taps?Number(phase>=1.4):f*f*(3-2*f);
+            const beat=taps?phase%1.4:phase;
+            at(this.hand,mix(x.x,y.x,u)+18,mix(x.y,y.y,u)+18);
+            alpha(this.hand,clamp(Math.min(beat,(taps?1.3:2.7)-beat)*5,0,1));
+            scale(this.hand,taps?1-.19*Math.pow(Math.sin(Math.PI*beat/1.4),6):.94);
+        }
+    }
+    private animateRefill(dt:number){
+        if(!this.rising)return;
+        const r=this.rising;r.t+=dt;
+        r.keys.forEach((key,i)=>{
+            const b=this.body(key),view=this.items.get(key)!;
+            const t=clamp((r.t-i*.12)/.51,0,1);
+            view.root.active=t>0;
+            const shift=1-ease(t);
+            at(view.root,b.x+Math.sin(t*6)*8*shift,mix(b.y,this.field.box.h+b.r,shift));
+            scale(view.root,1+.07*Math.sin(t*Math.PI));
+        });
+        if(r.t>.51+.12*(r.keys.length-1))this.rising=null;
+    }
+    private animateReaction(dt:number){
+        const fx=this.reaction!;
+        const {item,other}=fx.pair, effect=fx.step.effect, result=effect.resultItem;
+        fx.t+=dt;
+        if(!result){
+            const b=this.body(item),v=this.items.get(item)!;
+            const f=clamp(fx.t/.38,0,1),u=ease(f);
+            const recoil=Math.sin(Math.PI*f)*Math.exp(-2*f);
+            at(v.root,mix(fx.from.x,b.x,u),mix(fx.from.y,b.y,u)-recoil*12);
+            v.glass.setScale(1-.17*(1-u),1+.1*(1-u),1);
+            if(other){
+                const o=this.body(other),ov=this.items.get(other)!;
+                const angle=Math.atan2(o.y-b.y,o.x-b.x);
+                at(ov.root,clamp(o.x+Math.cos(angle)*recoil*37,o.r,390-o.r),
+                    clamp(o.y+Math.sin(angle)*recoil*37,this.field.box.top+o.r,this.field.box.bottom-o.r));
+                ov.glass.setScale(1-.15*(1-u),1+.1*(1-u),1);
+            }
+            if(f>=1){
+                this.reaction=undefined;
+                if(effect.auto){this.auto=effect.auto;this.autoUntil=this.age+3;this.messageTime=0;}
+            }
+            return;
+        }
+        if(!fx.created){
+            const last=this.body(other!);
+            const f=ease(fx.t/.19);
+            const start=fx.from;
+            const v=this.items.get(item)!;
+            at(v.root,mix(start.x,last.x,f),mix(start.y,last.y,f)-Math.sin(f*Math.PI)*12);
+            scale(v.root,1-.6*f);scale(this.items.get(other!)!.root,1-.3*f);
+            if(fx.t<.19)return;
+            fx.created=true;
+            this.refresh(!!effect.refill);
+            const b=this.body(result);
+            this.burst(b,false);this.port.sfx(1,.7);this.port.haptic(.022);
+            const n=this.items.get(result)!.root;
+            fx.extra=this.ui.image(n,result==='compass'?'needle':result==='treasure'?'trunk':
+                result==='submarine'?'spark':result==='diadem'?'aura':'spark',0,0,b.r,
+                b.r,result==='diadem'?'#38daff':white);
+        }
+        const b=this.body(result),v=this.items.get(result)!;
+        const t=clamp((fx.t-.19)/.48,0,1),z=fx.extra!;
+        scale(v.root,1-.46*Math.exp(-5*t)*Math.cos(11*t));
+        const flash=Math.sin(Math.PI*t);
+        alpha(z,flash);
+        switch(result){
+            case 'mask':at(z,(t-.5)*b.r,-4);scale(z,.55);break;
+            case 'treasure':
+                alpha(z,1-ease(t));alpha(v.picture,ease(t));scale(z,1.45);at(z,0,-12*t);break;
+            case 'chart':at(z,(t-.5)*b.r,(t-.5)*b.r);scale(z,.55);break;
+            case 'compass':z.angle=360*(1-ease(t));scale(z,.82);break;
+            case 'diadem':scale(z,1.3*flash);break;
+            case 'submarine':at(z,b.r*.6,b.r*.13);z.angle=720*t;scale(z,.47);break;
+            case 'jewel':at(z,10,-10);scale(z,1.45*flash);break;
+        }
+        if(t>=1){z.destroy();this.reaction=undefined;}
     }
 
     private drawHeader() {
@@ -190,14 +329,19 @@ export class Board {
         }
         const light=ui.image(root,'shine',0,0,r*2);
         alpha(light,.84);
+        if(ingredient(this.level,key)){
+            view.marker=ui.image(root,'duo',r*.61,r*.59,r*.75);
+            view.marker.active=picture.active;
+        }
         this.items.set(key,view);
     }
     private notice(message:string,time=2.1) { this.message=message;this.messageTime=time; }
     private helpText() {
+        if(this.a.teaching)return 'Собери маску\n'+(this.guideAge%5.6<2.8?'Перетащи стекло на оправу':'Или нажми на оба шарика по очереди');
         if(this.messageTime>0) return this.message;
         const {a,level,input}=this;
         if(a.hint) return 'Соедините два золотых круга';
-        if(input.selected) return items[input.selected]+' · выберите группу';
+        if(input.selected) return items[input.selected]+(ingredient(level,input.selected)?'':' · выберите группу');
         if(input.active?.dragging) return items[input.active.item!] || '';
         if(level.id===1) {
             if(!a.caught.length && !this.state.best[0])return level.tutorial;
@@ -209,8 +353,9 @@ export class Board {
         return '';
     }
     private hint() {
-        if(this.animation || this.input.active) return;
+        if(this.busy || this.input.active || this.a.teaching) return;
         this.handOff();
+        this.autoUntil=0;
         if(this.a.hint) {this.hintPulse=1; this.messageTime=0; return;}
         if(!this.state.hints) {
             const reward=nextReward(this.state);
@@ -232,23 +377,27 @@ export class Board {
             this.demo=undefined;
         }
     }
-    get busy(){return !!this.animation;}
+    get busy(){return !!(this.animation||this.reaction||this.rising);}
     positions():Positions {
         const result=this.field.positions();
-        for(const key of this.a.caught) delete result[key];
+        const live=boardKeys(this.level,this.a);
+        for(const key of Object.keys(result) as Item[])if(!live.includes(key))delete result[key];
+        for(const key of live)if(!result[key]&&this.a.positions[key])result[key]=this.a.positions[key];
         return result;
     }
     cancel() { this.input.reset(); }
     down(id:number,p:Point) {
-        if(this.animation)return;
+        if(this.busy)return;
         const type=this.input.grab(id,p,this.a);
         if(type==='busy')return;
         if(type==='shell'){
+            if(this.a.teaching)return;
             this.notice('Соберите группу целиком,\nчтобы открыть раковину');
             return;
         }
         this.messageTime=0;
         if(type==='grab') {
+            if(this.auto && [this.auto.item,this.auto.other].includes(this.input.active!.item!))this.autoUntil=0;
             this.handOff();
             this.port.sfx(0,.52);
             const v=this.items.get(this.input.active!.item!)!;
@@ -258,16 +407,25 @@ export class Board {
     }
     move(id:number,p:Point) { if(!this.animation)this.input.move(id,p,this.a); }
     up(id:number,p:Point,cancel:boolean) {
-        if(this.animation)return;
+        if(this.busy)return;
         const res=this.input.release(id,p,this.a,cancel);
         if(res.kind==='miss')this.port.log.record('miss',this.level.id,this.a.id);
         if(res.kind!=='pair')return;
+        const source=this.body(res.pair.item);
+        const point=res.pair.other && res.from===p?p:{x:source.x,y:source.y};
         this.port.save({type:'match',pair:res.pair,positions:this.positions()},step=>{
             const {effect,state}=step;
             const prev=this.a;
             this.state=state;
             const {to,item}=res.pair;
             this.a=state.attempt||{...prev,caught:prev.caught.concat(item),hint:null};
+            if(effect.kind==='merge'||effect.kind==='bounce'){
+                this.input.reset();this.autoUntil=0;this.messageTime=0;
+                if(effect.kind==='bounce'&&!res.pair.other&&partner(this.level,this.a,item))
+                    this.notice('Сначала соедини с другим предметом');
+                this.reaction={t:0,pair:res.pair,step,from:res.pair.other?point:res.from,created:false};
+                return;
+            }
             const wrong=effect.kind==='error',pop=effect.kind==='pop';
             const waveAt=effect.revealed ? .9 : .49;
             this.animation={step,t:0,key:item,to,from:res.from,target:{...this.field.box.goals[to]},
@@ -290,6 +448,8 @@ export class Board {
         this.advanceBursts(dt);
         this.render();
         if(this.animation)this.advanceEffect(dt,this.animation);
+        if(this.reaction)this.animateReaction(dt);
+        this.animateRefill(dt);
     }
 
     private render() {
@@ -320,10 +480,13 @@ export class Board {
             view.guide.active=a.hint?.item===b.key || (!!this.demo && b.key==='bucket');
             if(view.guide.active)scale(view.guide,pulse);
             if(view.glow?.active)alpha(view.glow,.77+.23*Math.sin(this.age*4));
-            const j=b.squash+.012*Math.sin(this.age*2+b.phase);
+            if(view.marker)view.marker.active=view.picture.active;
+            const over=input.active?.dragging && input.active.item!==b.key && field.itemAt(input.active.point)===b;
+            const j=(over?-.07:0)+b.squash+.012*Math.sin(this.age*2+b.phase);
             view.glass.setScale(1+j,1-j,1);
             view.picture.angle=2.4*Math.sin(this.age*1.4+b.phase);
         }
+        this.drawGuidance();
         if(this.demo) {
             const bucket=field.bodies.find(b=>b.key==='bucket');
             if(!bucket){this.handOff();return;}
@@ -461,6 +624,7 @@ export class Board {
         if(t>=fx.end) {
             this.effects.clear();this.animation=null;
             at(target.face,0,0);scale(target.face,1);
+            if(effect.refill)this.refresh(true);
             if(fx.step.state.result)this.port.finish();
         }
     }

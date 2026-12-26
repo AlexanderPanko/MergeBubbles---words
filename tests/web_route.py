@@ -41,12 +41,17 @@ class Route:
         a=current['attempt']
         opts=self.js("""g.board.field.bodies.filter(b=>g.board.items.get(b.key).picture.active).map(
             ({key,x,y})=>({key,x,y,to:g.board.level.groups.findIndex(c=>c.members.includes(key))}))""")
-        if a['hint']:
+        recipes=self.js('g.board.level.recipes')
+        present={b['key']:b for b in opts}
+        pair=next((r['parts'] for r in recipes if all(i in present for i in r['parts'])),None)
+        if pair and not wrong:
+            body,target=[present[i] for i in pair]
+        elif a['hint']:
             body=next(x for x in opts if x['key']==a['hint']['item'])
         else:
-            body=sorted(opts,key=lambda x:x['to'])[0]
+            body=sorted([v for v in opts if v['to']>=0],key=lambda x:x['to'])[0]
         to=body['to'] if not wrong else (body['to']+1)%3
-        target=self.js('g.board.field.box.goals')[to]
+        if not pair or wrong:target=self.js('g.board.field.box.goals')[to]
         x,y=self.coords(body['x'],body['y'])
         tx,ty=self.coords(target['x'],target['y'])
         if mode=='drag':
@@ -64,7 +69,8 @@ class Route:
         if saved['attempt']:
             out=saved['attempt']
             assert out['errors']==a['errors']+int(wrong)
-            if not wrong:assert out['caught']==a['caught']+[body['key']]
+            if pair and not wrong:assert len(out['made'])==len(a['made'])+1
+            elif not wrong:assert out['caught']==a['caught']+[body['key']]
         return saved
 
 def route(p,mode):
@@ -129,7 +135,7 @@ def route(p,mode):
             p.reload(wait_until='domcontentloaded'); r.wait_ready()
             assert r.js('g.page')=='result' and r.state()==s
         r.btn('Next')
-    assert n==83
+    assert n==92
     assert r.js('g.page')=='summary'
     r.shot('summary')
     r.btn('Map');r.shot('complete-map')

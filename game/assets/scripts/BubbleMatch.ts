@@ -213,7 +213,7 @@ export class BubbleMatch extends Component implements BoardPort {
         this.startLevel(id);
     }
     private startLevel(id:number) {
-        this.save({type:'start',level:id},step=>{
+        this.save({type:'start',level:id,threshold:3+Math.floor(Math.random()*3)},step=>{
             this.log.record('start',id,step.state.attempt!.id);
             this.navigate('play');
         });

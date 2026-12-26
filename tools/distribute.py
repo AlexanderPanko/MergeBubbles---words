@@ -70,7 +70,7 @@ def source_zip():
         assert z.testzip() is None
         assert len(z.namelist())==len(set(z.namelist()))
         assert 'OceanFinds/game/assets/scene.scene' in z.namelist()
-        assert sum(n.startswith('OceanFinds/art/items/') and n.endswith('.png') for n in z.namelist())==44
+        assert sum(n.startswith('OceanFinds/art/items/') and n.endswith('.png') for n in z.namelist())==61
         print('Source archive OK:',len(z.namelist()),'files')
 if __name__=='__main__':
     verify_apk()
