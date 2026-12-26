@@ -34,6 +34,7 @@ export type Group = {
 export type Level = {
     id: number;
     name: string;
+    targetSeconds: number;
     place: Place;
     groups: [Group, Group, Group];
     shells: Item[];
@@ -47,12 +48,12 @@ export const CONTENT = 2;
 function group(key: Group['key'], members: Item[], examples = 0): Group {
     return { key, members, examples, hidden: examples === 2 };
 }
-function level(id: number, name: string, place: Place, groups: Level['groups'], shells: Item[] = [],
+function level(id: number, targetSeconds: number, name: string, place: Place, groups: Level['groups'], shells: Item[] = [],
                tutorial = '', bonus = 0): Level {
     const recipes = book.filter(r => r.levels.includes(id));
     const reserve:Item[] = id===9 ? ['coins','cup','setting','sapphire'] :
         id===10 ? ['hull','velvet','liner'] : [];
-    return { id, name, place, groups, shells, tutorial, bonus, recipes, reserve, threshold:Math.max(2,id-5) };
+    return { id, targetSeconds, name, place, groups, shells, tutorial, bonus, recipes, reserve, threshold:Math.max(2,id-5) };
 }
 
 export interface Recipe { parts:[Item,Item]; result:Item; levels:number[] }
@@ -72,52 +73,52 @@ export function rawItems(l:Level):Item[] {
     return moves(l).reduce<Item[]>((out,key)=>out.concat(l.recipes.find(r=>r.result===key)?.parts || [key]),[]);
 }
 export const ocean: readonly Level[] = [
-    level(1, 'Первый прилив', 'shore', [
+    level(1, 45, 'Первый прилив', 'shore', [
         group('sand', ['bucket', 'spade', 'mold']),
         group('sun', ['umbrella', 'hat', 'glasses']),
         group('sea', ['crab', 'dolphin', 'turtle']),
     ], [], 'Перетащите ведёрко в «Песочные игры»'),
-    level(2, 'На пляже', 'shore', [
+    level(2, 30, 'На пляже', 'shore', [
         group('sea', ['dolphin', 'crab', 'octopus'], 1),
         group('boats', ['boat', 'sailboat', 'liner'], 1),
         group('diving', ['snorkel', 'fins', 'mask'], 1),
     ]),
-    level(3, 'У причала', 'port', [
+    level(3, 35, 'У причала', 'port', [
         group('boats', ['boat', 'sailboat', 'liner'], 2),
         group('birds', ['gull', 'pelican', 'penguin']),
         group('fishing', ['rod', 'hook', 'float']),
     ], [], 'Что подходит к этим картинкам?', 1),
-    level(4, 'Рыбацкая бухта', 'port', [
+    level(4, 40, 'Рыбацкая бухта', 'port', [
         group('fishing', ['rod', 'hook', 'float', 'net'], 2),
         group('ship', ['anchor', 'wheel', 'sail']),
         group('birds', ['pelican', 'gull', 'puffin']),
     ]),
-    level(5, 'Тайна раковины', 'reef', [
+    level(5, 50, 'Тайна раковины', 'reef', [
         group('sea', ['crab', 'dolphin', 'octopus']),
         group('boats', ['boat', 'liner', 'sailboat']),
         group('diving', ['mask', 'fins', 'snorkel']),
     ], ['snorkel'], 'Заполните любой пузырь, чтобы открыть раковину'),
-    level(6, 'Коралловый сад', 'reef', [
+    level(6, 55, 'Коралловый сад', 'reef', [
         group('fish', ['clownfish', 'butterfly', 'puffer']),
         group('birds', ['puffin', 'gull', 'pelican']),
         group('diving', ['fins', 'snorkel', 'mask']),
     ], ['puffer'], '', 1),
-    level(7, 'Трюм с сокровищами', 'wreck', [
+    level(7, 60, 'Трюм с сокровищами', 'wreck', [
         group('gold', ['coins', 'treasure', 'ruby']),
         group('ship', ['wheel', 'anchor', 'sail']),
         group('sea', ['octopus', 'crab', 'starfish']),
     ], ['anchor', 'starfish'], 'Одна волна откроет обе раковины'),
-    level(8, 'Каюта капитана', 'wreck', [
+    level(8, 65, 'Каюта капитана', 'wreck', [
         group('gold', ['coins', 'crown', 'ruby', 'cup'], 2),
         group('nav', ['compass', 'chart', 'scope']),
         group('diving', ['mask', 'snorkel', 'fins']),
     ], ['ruby', 'cup']),
-    level(9, 'Встреча в глубине', 'deep', [
+    level(9, 75, 'Встреча в глубине', 'deep', [
         group('fish', ['clownfish', 'butterfly', 'puffer', 'shark'], 2),
         group('mammals', ['dolphin', 'whale', 'seal', 'walrus']),
         group('gold', ['treasure', 'diadem', 'coins', 'cup']),
     ], ['shark', 'key'], '', 1),
-    level(10, 'Последняя жемчужина', 'deep', [
+    level(10, 80, 'Последняя жемчужина', 'deep', [
         group('boats', ['boat', 'sailboat', 'liner', 'submarine'], 2),
         group('gold', ['coins', 'ruby', 'diadem', 'jewel'], 2),
         group('sea', ['whale', 'octopus', 'starfish', 'walrus']),

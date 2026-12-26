@@ -1,5 +1,5 @@
 import { canPick, CONTENT, Item, moves, ocean, owner } from './Ocean';
-import { Action, boardKeys, partner, playable, newProfile, reduce, score, State, Step } from './Rules';
+import { Action, boardKeys, partner, playable, newProfile, reduce, rating, State, Step } from './Rules';
 
 export interface KV {
     getItem(key: string): string | null;
@@ -26,11 +26,13 @@ export function valid(s: State): boolean {
     const a = s.attempt;
     const r = s.result;
     if (r !== null && (!r || a !== null || !integer(r.level, 1, s.open) ||
-        !integer(r.id, 1, s.rev) || !integer(r.errors, 0, idLimit) || r.stars !== score(r.errors) ||
+        !integer(r.id, 1, s.rev) || !integer(r.errors, 0, idLimit) ||
+        (r.elapsedMs!==undefined && !integer(r.elapsedMs,0,idLimit)) ||
+        r.stars !== rating(ocean[r.level-1],r.errors,r.elapsedMs??0) ||
         r.stars > s.best[r.level - 1] || typeof r.first !== 'boolean' ||
         r.bonus !== (r.first ? ocean[r.level - 1].bonus : 0))) return false;
     if (a === null) return true;
-    if (!a || !integer(a.id, 1, s.rev) || !integer(a.level, 1, s.open) ||
+    if (!a || !integer(a.elapsedMs,0,idLimit) || !integer(a.id, 1, s.rev) || !integer(a.level, 1, s.open) ||
         !integer(a.errors, 0, idLimit) || !Array.isArray(a.caught) ||
         !a.positions || typeof a.positions !== 'object' || Array.isArray(a.positions)) return false;
     const l = ocean[a.level - 1];
@@ -70,6 +72,7 @@ function decode(raw: string): Read | null {
         const { data, sum } = JSON.parse(raw);
         if (typeof data !== 'string' || checksum(data) !== sum) return null;
         const s: State = JSON.parse(data);
+        if(s.attempt && s.attempt.elapsedMs===undefined)s.attempt.elapsedMs=0;
         if (valid(s)) return { state: s, migrated: false };
         // Build 0.2 starts a fresh campaign. Keep preferences only.
         if (validProfile(s) && integer(s.content, 0, CONTENT - 1)) {
@@ -118,6 +121,11 @@ export class SaveGame {
         if (this.kv.getItem(key) !== value) throw Error('Save read-back failed');
         this.next = 1 - this.next;
         this.state = step.state;
+        if (step.effect.kind === 'reset') {
+            // A damaged primary save should not restore the previous campaign.
+            try { this.kv.setItem(slot(this.next), value); }
+            catch { /* The new revision is already verified in the primary slot. */ }
+        }
     }
     apply(action: Action, rev = this.state.rev) {
         const step = reduce(this.state, action, rev);

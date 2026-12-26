@@ -36,7 +36,8 @@ class Route:
         self.p.wait_for_timeout(175)
         screenshot(self.p,name)
     def next(self,mode,wrong=False):
-        self.idle()
+        # A refill only disables the incoming bubbles. Wait before choosing from all of them.
+        self.idle('!g.board.rising')
         current=self.state()
         a=current['attempt']
         opts=self.js("""g.board.field.bodies.filter(b=>g.board.items.get(b.key).picture.active).map(
@@ -44,6 +45,13 @@ class Route:
         recipes=self.js('g.board.level.recipes')
         present={b['key']:b for b in opts}
         pair=next((r['parts'] for r in recipes if all(i in present for i in r['parts'])),None)
+        if not pair and not any(b['to']>=0 for b in opts):
+            # Only ingredients waiting for the first wave to open their partners remain.
+            self.idle('g.board.level.shells.some(key=>g.board.items.get(key)?.picture.active)')
+            opts=self.js("""g.board.field.bodies.filter(b=>g.board.items.get(b.key).picture.active).map(
+                ({key,x,y})=>({key,x,y,to:g.board.level.groups.findIndex(c=>c.members.includes(key))}))""")
+            present={b['key']:b for b in opts}
+            pair=next((r['parts'] for r in recipes if all(i in present for i in r['parts'])),None)
         if pair and not wrong:
             body,target=[present[i] for i in pair]
         elif a['hint']:
@@ -120,6 +128,9 @@ def route(p,mode):
             action=mode if mode!='both' else ('drag' if n%2==0 else 'tap')
             save=r.next(action)
             n+=1
+            if level==1 and save['attempt'] and len(save['attempt']['caught'])==4:
+                # The fourth move into another group must land during the first wave.
+                assert r.js('g.board.celebrations.length===1')
             if save['attempt'] and len(save['attempt']['caught'])==3 and level in (1,5,7,9,10):
                 r.shot('wave-%02d'%level)
         r.idle("g.page==='result'")

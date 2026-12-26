@@ -1,8 +1,9 @@
 import { Graphics, Label, Node, Sprite, UITransform } from 'cc';
 import { Body, clamp, Field, Input } from '../core/Field';
-import { ingredient, done, filled, hasWave, isLocked, Item, items, label, Level, moves, ocean } from '../core/Ocean';
-import { boardKeys, Pair, partner, stocked, Action, Attempt, nextReward, Point, Positions, score, State, Step } from '../core/Rules';
-import { alpha, at, circle, clear, color, group, honey, navy, paint, pill, ring, scale, UI, white } from './UI';
+import { ingredient, done, filled, hasWave, isLocked, Item, items, label, Level, ocean } from '../core/Ocean';
+import { boardKeys, Pair, partner, stocked, Action, Attempt, nextReward, Point, Positions, clockText, score, State, Step } from '../core/Rules';
+import { alpha, at, circle, clear, color, group, navy, paint, pill, ring, scale, UI, white } from './UI';
+import type { Viewport } from './Screens';
 import { Journal } from '../core/Storage';
 
 export interface BoardPort {
@@ -17,18 +18,61 @@ interface ItemView {
     root:Node; glass:Node; picture:Node; selected:Node; guide:Node;
     marker?:Node; shell?:Node; lock?:Node; glow?:Node;
 }
-interface TargetView { root:Node; face:Node; hover:Node; guide:Node; bad:Node; }
+interface TargetView { root:Node; face:Node; content:Node; hover:Node; guide:Node; bad:Node; }
 interface Animation {
-    t: number; step: Step; key: Item; to: number; from: Point; target: Point;
+    view: ItemView; t: number; step: Step; key: Item; to: number; from: Point; target: Point;
     arrived: boolean; popped: boolean; released: boolean; waveAt: number; end: number;
 }
 const edges=['#94ffba','#ffe0ff','#ffe77c'];
 const fills=['#006856','#6b349e','#914810'];
-const lines:Record<string,string> = {
-    'Песочные игры':'Песочные\nигры','Млекопитающие':'Млеко-\nпитающие',
-};
 const ease=(t:number)=>1-Math.pow(1-clamp(t,0,1),3);
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
+
+class Stopwatch {
+    private root:Node;
+    private face:Sprite;
+    private glow:Node;
+    private needle:Node;
+    private remaining:Label;
+    private warning=false;
+    private second=-1;
+
+    constructor(private ui:UI,parent:Node,private level:Level){
+        const n=this.root=group(parent,'Stopwatch',325,35);
+        this.glow=pill(n,1,0,114,37,'#ff2338',175,'#ff5a37',3);
+        this.glow.active=false;
+        this.face=ui.image(n,'timer',10,0,88,30).getComponent(Sprite)!;
+        ui.image(n,'stopwatch',-33,-1,38);
+        this.needle=group(n,'Hand',-33,.66);
+        pill(this.needle,0,-4,2.4,11,'#ed283b');
+        circle(this.needle,0,0,2.6,navy);
+        circle(this.needle,0,0,1.3,'#ffda56');
+        this.remaining=ui.text(n,clockText(level.targetSeconds),16,-1,21,white,64,navy);
+    }
+
+    update(ms:number,atRisk:boolean){
+        const left=this.level.targetSeconds*1000-ms;
+        const warn=atRisk && left>=0 && left<=5000;
+        const second=Math.max(0,Math.ceil(left/1000));
+        if(second!==this.second){
+            this.second=second;
+            this.remaining.string=clockText(second);
+            this.remaining.color=color(second===0?'#ffb37c':white);
+            this.needle.angle=-6*((this.level.targetSeconds-second)%60);
+        }
+        if(warn!==this.warning){
+            this.warning=warn;
+            this.glow.active=warn;
+            this.face.spriteFrame=warn?this.ui.art.timerAlert:this.ui.art.timer;
+            scale(this.root,1);
+        }
+        if(warn){
+            const pulse=.5-.5*Math.cos(left*Math.PI/500);
+            scale(this.root,1+.055*pulse);
+            alpha(this.glow,.22+.78*pulse);
+        }
+    }
+}
 
 /** A disposable presentation of one attempt. Animation time is local to this object.
  * No tween or delayed callback can outlive a replay, a resize or an exit to the map. */
@@ -41,62 +85,59 @@ export class Board {
     private items = new Map<Item,ItemView>();
     private targets:TargetView[] = [];
     private instruction: Label;
-    private stars: Node;
-    private progress: Node;
+    private clock:Stopwatch;
+    private timeMs:number;
+    get elapsedMs(){return Math.floor(this.timeMs);}
     private hintCount: Label;
     private effects: Graphics;
     private demo?:{root:Node;hand:Node;ghost:Node;trail:Graphics};
     private bursts:{root:Node;age:number;large:boolean;parts:Node[]}[]=[];
+    private celebrations:Animation[]=[];
     private animation: Animation | null = null;
     private age = 0;
     private guideAge = 0;
     private message = '';
     private messageTime = 0;
-    private stepTotal: number;
     private hintPulse = 0;
     private lastText = '';
 
-    constructor(private ui:UI, private root:Node, height:number, state: State, private port:BoardPort) {
+    constructor(private ui:UI, private root:Node, viewport:Viewport, state: State, private port:BoardPort) {
         this.a=state.attempt!;
         this.state=state;
         this.level=ocean[this.a.level-1];
-        this.stepTotal=moves(this.level).length;
-        this.field=new Field(this.level,this.a,height);
+        this.field=new Field(this.level,this.a,viewport.h);
         this.input=new Input(this.field);
         const box=this.field.box;
 
-        ui.round(root,'Pause','pause',37,38,53,()=>port.pause(),'sky',.50);
-        ui.text(root,'Уровень '+this.level.id,195,27,24,white,195,navy);
-        ui.text(root,this.level.name,195,54,18,white,231,navy,1);
-        this.stars=group(root,'Stars',340,37);
-        this.progress=group(root,'Progress',195,78);
-        this.drawHeader();
+        ui.round(root,'Pause','pause',33,35,48,()=>port.pause(),'sky',.50);
+        ui.text(root,'Уровень '+this.level.id,164,35,21,white,145,navy);
+        this.timeMs=this.a.elapsedMs;
+        this.clock=new Stopwatch(ui,root,this.level);
+        this.clock.update(this.elapsedMs,score(this.a.errors)>1);
         for(let i=0;i<3;i++) {
             const {x,y,r}=box.goals[i];
             const n=group(root,'Target-'+i,x,y);
-            const hover=ring(n,0,0,r+3,'#ffffff',4);
-            const guide=ring(n,0,0,r+4,'#ffec55',4);
-            const bad=ring(n,0,0,r+3,'#ff735e',5);
+            const face=group(n,'Face');
+            const hover=ring(face,0,0,r+1,'#ffffff',4);
+            const guide=ring(face,0,0,r+1,'#ffec55',4);
+            const bad=ring(face,0,0,r+1,'#ff735e',5);
             hover.active=guide.active=bad.active=false;
-            this.targets.push({root:n,hover,guide,bad,face:group(n,'Face')});
-            this.drawGoal(i);
+            this.targets.push({root:n,hover,guide,bad,face,content:group(face,'Content')});
+            this.drawGoal(i,done(this.level.groups[i],this.a.caught));
         }
         this.instruction=ui.text(root,'\n',195,box.textY,17,white,370,navy,1);
         this.instruction.node.getComponent(UITransform)!.setContentSize(1110,145);
 
-        const hint=group(root,'Hint',195,box.hintY);
-        ui.image(hint,'btn-gold',0,0,246,61);
-        ui.image(hint,'bulb',-85,-4,45);
-        ui.text(hint,'Подсказка',-4,-3,21,honey,124);
-        circle(hint,85,-2,18,'#8e4403',255);
-        circle(hint,85,-1,16.2,'#0c5280',255);
-        this.hintCount=ui.text(hint,String(state.hints),85,-2,21,white,30);
-        ui.hit(hint,195,box.hintY,246,61,()=>this.hint());
+        const hint=ui.button(root,'Hint','Подсказка',195,box.hintY,174,49,()=>this.hint(),'gold','bulb',16);
+        const badge=group(hint,'HintCount',78,-17);
+        circle(badge,0,0,14,'#ffec91');
+        circle(badge,0,0,12,navy);
+        this.hintCount=ui.text(badge,String(state.hints),0,0,15,white,21);
 
         for(const b of this.field.bodies) this.makeBubble(b);
         this.effects=paint(root,0,0,'Water');
         if(this.a.teaching){
-            this.shade=pill(root,195,height/2,390,height,'#001d43',155,'',0,0);
+            this.shade=pill(root,viewport.cx,viewport.cy,viewport.width+2,viewport.height+2,'#001d43',155,'',0,0);
             for(const id of ['lens','rim'] as Item[])this.items.get(id)!.root.setSiblingIndex(root.children.length-1);
             this.instruction.node.setSiblingIndex(root.children.length-1);
         }
@@ -153,14 +194,14 @@ export class Board {
         const guide=teach?{item:'lens' as Item,other:'rim' as Item}:this.autoUntil>this.age?this.auto:a.hint;
         if(this.hand)this.hand.active=teach&&!input.active&&!input.selected;
         if(this.shade)this.shade.active=teach;
-        if(!guide?.other || this.reaction || this.animation || this.rising)return;
+        if(!guide?.other || this.reaction || this.animation || this.entering(guide.item) || this.entering(guide.other))return;
         const x=this.body(guide.item),y=this.body(guide.other);
         if(!x||!y)return;
         const pulse=1+.045*Math.sin(this.age*7);
         for(const b of [x,y]){
             const v=this.items.get(b.key)!;
             v.guide.active=true;
-            scale(v.guide,pulse);
+            alpha(v.guide,.85+.15*Math.sin(this.age*7));
             if(!input.active)scale(v.root,pulse);
         }
         if(input.active?.dragging)return;
@@ -250,33 +291,24 @@ export class Board {
         if(t>=1){z.destroy();this.reaction=undefined;}
     }
 
-    private drawHeader() {
-        clear(this.progress);clear(this.stars);
-        const n=this.a.caught.length, m=this.stepTotal;
-        const w=208;
-        pill(this.progress,0,0,w,22,'#00447e',243,'#9bffff',1.7);
-        if(n) {
-            const length=Math.max(16,(w-5)*n/m);
-            pill(this.progress,(length-w+5)/2,0,length,16,'#65e55c',255);
-            pill(this.progress,(length-w+5)/2,-4,Math.max(7,length-7),5,'#baff65');
-        }
-        this.ui.image(this.progress,'pearl',-104,-1,32);
-        this.ui.text(this.progress,n+' / '+m,0,-.3,15,white,110,'#004876');
-        pill(this.stars,0,0,83,33,'#003b7e',195,'#90f1ff',1.4);
-        this.ui.stars(this.stars,0,0,score(this.a.errors),24,2);
+    private tick(dt:number){
+        if(this.state.result){this.clock.update(this.elapsedMs,false);return;}
+        if(this.demo || this.a.teaching)return;
+        this.timeMs+=dt*1000;
+        this.clock.update(this.elapsedMs,score(this.a.errors)>1);
     }
     private drawGoal(i:number, popped=false) {
         const {ui,a}=this;
-        const g=this.level.groups[i], target=this.targets[i], n=target.face;
+        const g=this.level.groups[i], n=this.targets[i].content;
         clear(n);
         const r=this.field.box.goals[i].r, list=filled(g,a.caught);
         const ready=done(g,a.caught);
-        if(ready && (popped || !this.animation || this.animation.to!==i)) {
+        if(ready && popped) {
             circle(n,0,0,29,'#005491',155);
             ring(n,0,0,29,'#ccfffd',2,195);
             ui.image(n,'check',0,0,35,35,'#d7ffec');
             const title=label(g,a.caught);
-            ui.text(n,lines[title]||title,0,47,14,white,121,navy);
+            ui.text(n,title,0,r-4,14,white,110,navy);
             return;
         }
         const face=ui.image(n,'glass',0,0,2*r+4);
@@ -295,23 +327,23 @@ export class Board {
         ui.image(n,'shine',0,0,r*2);
         pill(n,0,-r+6,53,24,fills[i],250,edges[i],2);
         ui.text(n,list.length+' / '+g.members.length,0,-r+6,15,white,49);
-        const name=label(g,a.caught), line=lines[name]||name;
-        const multi=line.indexOf('\n')>=0;
-        const h=multi?41:30, w=name==='?'?62:Math.min(122,Math.max(83,name.length*10.25+15));
-        const y=r-7;
-        pill(n,0,y+2,w,h,'#043067',145);
-        pill(n,0,y,w,h,fills[i],255,edges[i],2);
-        ui.text(n,line,0,y,multi?14.5:name==='?'?20:16,white,w-7);
+        const name=label(g,a.caught);
+        const w=name==='?'?48:114;
+        pill(n,0,r-4,w,29,fills[i],255,edges[i],1.5);
+        ui.text(n,name,0,r-4,name==='?'?19:15,white,w-9);
     }
 
     private makeBubble(b:Body) {
         const {key,x,y,r}=b,ui=this.ui;
         const root=group(this.root,'Bubble-'+key,x,y);
-        const selected=ring(root,0,0,r+1.5,'#ffffff',3.3);
-        const guide=ring(root,0,0,r+2,'#ffe453',3.5);
+        // Keep the rim and glass in the same transform during squash and stretch.
         const glass=group(root,'Air');
-        ui.image(glass,'bubble',0,1,r*2.08);
-        const core=ui.image(glass,'glass',0,0,r*2.02);
+        const selected=ring(glass,0,0,r+.65,'#ffffff',3.3);
+        const guide=ring(glass,0,0,r+.8,'#ffe453',3.5);
+        ui.image(glass,'bubble',0,0,r*2.08);
+        // tools/skin.cjs draws the 400-unit glass at (200,199), outer radius 191.5.
+        const unit=r/191.5;
+        const core=ui.image(glass,'glass',0,unit,400*unit);
         alpha(core,.72);
         const picture=ui.image(root,key,0,1,r*1.46);
         const view:ItemView={root,glass,picture,selected,guide};
@@ -321,7 +353,7 @@ export class Board {
             view.lock=ui.image(root,'lock',r*.48,r*.46,r*.65);
         }
         if(this.level.shells.indexOf(key)>=0) {
-            view.glow=group(root,'Released');
+            view.glow=group(glass,'Released');
             ring(view.glow,0,0,r+.9,'#94fff5',2.4);
             ui.image(view.glow,'spark',r*.66,-r*.71,25);
             ui.image(view.glow,'spark',-r*.74,r*.55,16);
@@ -330,7 +362,7 @@ export class Board {
         const light=ui.image(root,'shine',0,0,r*2);
         alpha(light,.84);
         if(ingredient(this.level,key)){
-            view.marker=ui.image(root,'duo',r*.61,r*.59,r*.75);
+            view.marker=ui.image(root,'chain',r*.61,r*.59,r*.84);
             view.marker.active=picture.active;
         }
         this.items.set(key,view);
@@ -345,7 +377,6 @@ export class Board {
         if(input.active?.dragging) return items[input.active.item!] || '';
         if(level.id===1) {
             if(!a.caught.length && !this.state.best[0])return level.tutorial;
-            if(a.caught.length<3 && !this.state.best[0])return 'Можно нажать на предмет,\nа затем на его группу';
         }
         if(level.id===3 && label(level.groups[0],a.caught)==='?') return level.tutorial;
         if(level.id===5 && !hasWave(level,a.caught)) return 'Заполните любой пузырь,\nчтобы открыть раковину';
@@ -362,7 +393,7 @@ export class Board {
             this.notice(reward ? 'Новая подсказка за прохождение\nуровня '+reward.id : 'Подсказки закончились',3);
             return;
         }
-        const visible=this.field.bodies.filter(b=>this.items.get(b.key)?.picture.active).map(b=>b.key);
+        const visible=this.field.bodies.filter(b=>!this.entering(b.key)).map(b=>b.key);
         this.port.save({type:'hint',visible,prefer:this.input.selected||undefined,positions:this.positions()},step=>{
             this.state=step.state; this.a=step.state.attempt!;
             this.hintCount.string=String(this.state.hints);
@@ -377,7 +408,10 @@ export class Board {
             this.demo=undefined;
         }
     }
-    get busy(){return !!(this.animation||this.reaction||this.rising);}
+    get busy(){return !!(this.animation||this.reaction);}
+    private entering(key:Item){
+        return this.rising?.keys.includes(key) || !this.items.get(key)?.picture.active;
+    }
     positions():Positions {
         const result=this.field.positions();
         const live=boardKeys(this.level,this.a);
@@ -388,6 +422,8 @@ export class Board {
     cancel() { this.input.reset(); }
     down(id:number,p:Point) {
         if(this.busy)return;
+        const body=this.field.itemAt(p);
+        if(body && this.entering(body.key) && !isLocked(this.level,this.a.caught,body.key))return;
         const type=this.input.grab(id,p,this.a);
         if(type==='busy')return;
         if(type==='shell'){
@@ -410,7 +446,7 @@ export class Board {
         if(this.busy)return;
         const res=this.input.release(id,p,this.a,cancel);
         if(res.kind==='miss')this.port.log.record('miss',this.level.id,this.a.id);
-        if(res.kind!=='pair')return;
+        if(res.kind!=='pair' || (res.pair.other && this.entering(res.pair.other)))return;
         const source=this.body(res.pair.item);
         const point=res.pair.other && res.from===p?p:{x:source.x,y:source.y};
         this.port.save({type:'match',pair:res.pair,positions:this.positions()},step=>{
@@ -428,13 +464,20 @@ export class Board {
             }
             const wrong=effect.kind==='error',pop=effect.kind==='pop';
             const waveAt=effect.revealed ? .9 : .49;
-            this.animation={step,t:0,key:item,to,from:res.from,target:{...this.field.box.goals[to]},
+            const fx:Animation={view:this.items.get(item)!,step,t:0,key:item,to,from:res.from,target:{...this.field.box.goals[to]},
                 arrived:false,popped:false,released:false,waveAt,end:wrong ? .44 : pop?waveAt+.74:.31};
             this.input.reset();
+            // The collected item leaves hit testing immediately. Its sprite flies independently.
+            if(pop && !state.result){
+                this.celebrations.push(fx);
+                this.items.delete(item);
+                this.field.bodies.splice(this.field.bodies.indexOf(source),1);
+                fx.view.selected.active=fx.view.guide.active=false;
+                if(effect.refill)this.refresh(true);
+            }else this.animation=fx;
             if(wrong) {
                 this.port.sfx(2,.38); this.port.haptic(.055);
                 this.notice('Другая группа. Попробуйте ещё раз',1.75);
-                this.drawHeader();
             } else {
                 this.messageTime=0;
             }
@@ -442,11 +485,15 @@ export class Board {
     }
 
     update(dt:number) {
+        this.tick(dt);
         dt=Math.min(.067,dt);
         this.age+=dt; this.guideAge+=dt;this.hintPulse-=dt;this.messageTime-=dt;
         this.field.advance(dt,this.input.active?.item || this.input.selected || this.animation?.key || null);
         this.advanceBursts(dt);
         this.render();
+        this.effects.clear();
+        for(const fx of this.celebrations)this.advanceEffect(dt,fx);
+        if(this.celebrations.length)this.celebrations=this.celebrations.filter(fx=>fx.t<fx.end);
         if(this.animation)this.advanceEffect(dt,this.animation);
         if(this.reaction)this.animateReaction(dt);
         this.animateRefill(dt);
@@ -454,7 +501,7 @@ export class Board {
 
     private render() {
         const {a,animation:fx,field,input}=this;
-        const pulse=1+.037*Math.sin(this.age*4.4)+(this.hintPulse>0 ? .05 : 0);
+        const hintAlpha=this.hintPulse>0?1:.85+.15*Math.sin(this.age*4.4);
         const text=this.helpText();
         if(this.lastText!==text) {this.instruction.string=text; this.lastText=text;}
         this.instruction.node.active=!!text && !this.demo;
@@ -465,7 +512,7 @@ export class Board {
             target.hover.active=input.hover===i;
             target.guide.active=a.hint?.to===i || (!!this.demo && i===0);
             target.bad.active=fx?.to===i && fx.step.effect.kind==='error';
-            if(target.guide.active)scale(target.guide,pulse);
+            if(target.guide.active)alpha(target.guide,hintAlpha);
             if(target.hover.active)scale(target.face,1.048);
         });
         for(const b of field.bodies) {
@@ -478,7 +525,7 @@ export class Board {
             scale(view.root,selected?1.085:1);
             view.selected.active=selected;
             view.guide.active=a.hint?.item===b.key || (!!this.demo && b.key==='bucket');
-            if(view.guide.active)scale(view.guide,pulse);
+            if(view.guide.active)alpha(view.guide,hintAlpha);
             if(view.glow?.active)alpha(view.glow,.77+.23*Math.sin(this.age*4));
             if(view.marker)view.marker.active=view.picture.active;
             const over=input.active?.dragging && input.active.item!==b.key && field.itemAt(input.active.point)===b;
@@ -553,10 +600,9 @@ export class Board {
     private advanceEffect(dt:number,fx:Animation) {
         fx.t+=dt;
         const {effect}=fx.step,t=fx.t;
-        const v=this.items.get(fx.key)!;
+        const v=fx.view;
         const body=this.field.bodies.find(b=>b.key===fx.key);
         const target=this.targets[fx.to],p=fx.target;
-        this.effects.clear();
         if(effect.kind==='error' && body) {
             const f=ease(t/.39);
             const shake=Math.sin(t*46)*(1-clamp(t/.4,0,1));
@@ -578,8 +624,12 @@ export class Board {
                 scale(v.root,1.09-.98*Math.pow(f,3));
                 if(t>=.235) {
                     fx.arrived=true;v.root.active=false;
-                    this.field.bodies.splice(this.field.bodies.findIndex(b=>b.key===fx.key),1);
-                    this.drawHeader();this.drawGoal(fx.to);this.burst(p,false);
+                    if(body)this.field.bodies.splice(this.field.bodies.indexOf(body),1);
+                    this.items.delete(fx.key);
+                    v.root.destroy();
+                    if(this.level.id===1 && this.a.caught.length===1 && !this.state.best[0] && this.messageTime<=0)
+                        this.notice('Нажмите на предмет, затем на группу',4);
+                    this.drawGoal(fx.to);this.burst(p,false);
                     this.port.sfx(1,.7);this.port.haptic(.021);
                 }
             }
@@ -598,16 +648,19 @@ export class Board {
                 this.wave(p,f);
                 if(effect.released?.length) {
                     for(const key of effect.released) {
-                        const bubble=this.items.get(key)!;
+                        const bubble=this.items.get(key);
+                        if(!bubble?.shell?.active)continue;
                         if(f>.18) {
                             bubble.shell!.getComponent(Sprite)!.spriteFrame=this.ui.art.shellOpen;
                             bubble.lock!.active=false;
                             scale(bubble.shell!,1+.12*Math.sin(f*6));
                         }
-                        if(f>.39) {
+                        if(f>.39 && !bubble.picture.active) {
                             bubble.picture.active=true;
                             bubble.glow!.active=true;
                             bubble.picture.setSiblingIndex(bubble.root.children.length-1);
+                        }
+                        if(f>.39){
                             scale(bubble.picture,ease((f-.39)*3.1));
                             alpha(bubble.shell!,1-ease((f-.39)*2.8));
                         }
@@ -622,9 +675,9 @@ export class Board {
             }
         }
         if(t>=fx.end) {
-            this.effects.clear();this.animation=null;
+            if(this.animation===fx)this.animation=null;
             at(target.face,0,0);scale(target.face,1);
-            if(effect.refill)this.refresh(true);
+            if(effect.refill && effect.kind!=='pop')this.refresh(true);
             if(fx.step.state.result)this.port.finish();
         }
     }

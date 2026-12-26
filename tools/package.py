@@ -12,7 +12,7 @@ APP = ROOT / 'android'
 OUT = ROOT / '.work' / 'apk'
 DATA = ROOT / 'game' / 'build' / 'android' / 'data'
 KEY = ROOT / '.work' / 'ocean-test.keystore'
-VERSION = '0.2.0'
+VERSION = '0.2.4'
 
 def call(*args, **kw):
     # On Windows aapt2 accepts Unicode working directories but fails to open

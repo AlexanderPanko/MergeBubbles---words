@@ -6,7 +6,7 @@ export const sheet = [
     'wheel sail clownfish butterfly puffer coins crown ruby starfish',
     'cup scope submarine shark whale seal walrus trophy fish',
     'pearl star bulb chart gear lock compass chest wave',
-    'rim lens trunk key treasure dial needle setting sapphire diadem hull periscope velvet jewel pearlLoose duo chartA chartB',
+    'rim lens trunk key treasure dial needle setting sapphire diadem hull periscope velvet jewel pearlLoose chain chartA chartB',
 ].join(' ').split(' ');
 export const CELL = 224;
 export const COLUMNS = 8;

@@ -149,5 +149,23 @@ export const controls: Record<string, number[]> = {
     1488,
     384,
     384
+  ],
+  "timer": [
+    390,
+    1714,
+    528,
+    120
+  ],
+  "timerAlert": [
+    390,
+    1840,
+    528,
+    120
+  ],
+  "stopwatch": [
+    930,
+    1714,
+    160,
+    160
   ]
 };

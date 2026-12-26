@@ -1,7 +1,7 @@
 {
   "name": "more-nahodok-tools",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.4",
   "description": "Сборка и проверки игры «Море находок»",
   "scripts": {
     "test": "tsc -p tests/tsconfig.json && node --test tests/*.test.cjs",

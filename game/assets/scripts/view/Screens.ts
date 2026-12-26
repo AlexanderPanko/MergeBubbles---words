@@ -1,6 +1,6 @@
 import { Node } from 'cc';
 import { moves, ocean, places } from '../core/Ocean';
-import { Point, State, total } from '../core/Rules';
+import { clockText, elapsedText, overTime, Point, score, State, total } from '../core/Rules';
 import { clamp, WIDTH } from '../core/Field';
 import { alpha, at, Button, group, ink, navy, pill, ring, scale, UI, white } from './UI';
 
@@ -303,13 +303,24 @@ export class Screens {
                 });
             }
         }
-        pill(root,195,y+246,272,66,'#032b70',210,'#42beed',1.6,20);
-        pill(root,195,y+246,2,42,'#50addf');
-        ui.text(root,'Ошибок',127,y+232,15,'#b3f1ff',109,'',1);
-        ui.text(root,String(r.errors),127,y+258,23,white,101);
-        ui.text(root,'Рекорд',263,y+232,15,'#b3f1ff',109,'',1);
-        ui.image(root,'star',233,y+258,26);
-        ui.text(root,s.best[r.level-1]+' из 3',277,y+257,19,white,75);
+        const level=ocean[r.level-1],late=r.stars<score(r.errors);
+        const stats=group(root,'ResultStats',195,y+239);
+        pill(stats,0,0,300,64,'#032b70',222,'#50cafa',1.3,17);
+        const time=r.elapsedMs===undefined?'—':elapsedText(level,r.elapsedMs);
+        const timeColor=r.elapsedMs===undefined?white:overTime(level,r.elapsedMs)?'#ffbf82':'#89ffda';
+        const columns=[
+            {title:'Время',value:time,tint:timeColor},
+            {title:'Цель',value:clockText(level.targetSeconds),tint:white},
+            {title:'Ошибки',value:String(r.errors),tint:white},
+            {title:'Рекорд',value:String(s.best[r.level-1]),tint:'#ffe379'},
+        ];
+        columns.forEach(({title,value,tint},i)=>{
+            const x=(i-1.5)*72;
+            ui.text(stats,title,x,-13,14,'#b3eaff',68,'',1);
+            ui.text(stats,value,x-(i===3?11:0),10,21,tint,66);
+            if(i===3)ui.image(stats,'star',x+10,10,23);
+        });
+        if(late)ui.text(root,'−1 звезда за время',195,y+282,14,'#ffcd90',250,navy);
         if(r.bonus){
             ui.image(root,'bulb',124,y+305,36);
             ui.text(root,'+1 подсказка',214,y+305,18,'#fff797',163,navy);

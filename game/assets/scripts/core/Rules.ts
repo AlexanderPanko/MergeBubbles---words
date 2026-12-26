@@ -4,6 +4,7 @@ export type Point = { x: number; y: number };
 export type Positions = Partial<Record<Item, Point>>;
 export type Pair = { item: Item; to: number; other?:Item };
 export interface Attempt {
+    elapsedMs: number;
     id: number;
     level: number;
     errors: number;
@@ -16,6 +17,7 @@ export interface Attempt {
     positions: Positions;
 }
 export interface Result {
+    elapsedMs?: number;
     id: number;
     level: number;
     errors: number;
@@ -38,14 +40,17 @@ export interface State {
     result: Result | null;
 }
 export type Action =
+    | { type: 'reset' }
     | { type: 'start'; level: number; threshold?: number }
     | { type: 'toggle'; key: 'sound' | 'vibration' }
     | { type: 'dismiss' }
-    | { type: 'checkpoint'; positions: Positions }
-    | { type: 'hint'; visible: Item[]; prefer?: Item; positions: Positions }
-    | { type: 'match'; pair: Pair; positions: Positions };
+    | ({ positions: Positions; elapsedMs?: number } & (
+        | { type: 'checkpoint' }
+        | { type: 'hint'; visible: Item[]; prefer?: Item }
+        | { type: 'match'; pair: Pair }
+    ));
 export interface Effect {
-    kind: 'merge' | 'bounce' | 'start' | 'hint' | 'error' | 'correct' | 'pop' | 'save' | 'setting' | 'dismiss';
+    kind: 'merge' | 'bounce' | 'start' | 'hint' | 'error' | 'correct' | 'pop' | 'save' | 'setting' | 'dismiss' | 'reset';
     pair?: Pair;
     resultItem?: Item;
     refill?: boolean;
@@ -62,6 +67,19 @@ export function newProfile(): State {
 }
 export function score(errors: number) {
     return errors === 0 ? 3 : errors <= 2 ? 2 : 1;
+}
+export function overTime(level:Level, ms:number) {
+    return ms > level.targetSeconds * 1000;
+}
+export function rating(level:Level, errors:number, ms:number) {
+    return Math.max(1,score(errors)-Number(overTime(level,ms)));
+}
+export function clockText(seconds:number) {
+    return Math.floor(seconds/60)+':'+('0'+seconds%60).slice(-2);
+}
+export function elapsedText(level:Level,ms:number) {
+    // Keep the displayed time above the target as soon as the penalty applies.
+    return clockText(Math.max(Math.floor(ms/1000),overTime(level,ms)?level.targetSeconds+1:0));
 }
 export function total(s: State) {
     return s.best.reduce((sum, n) => sum + n, 0);
@@ -109,12 +127,12 @@ export function proposedHint(l: Level, a: Attempt, visible: Item[], prefer?: Ite
     return { item, to: owner(l, item) };
 }
 function victory(s: State, l: Level, a: Attempt, rev: number): State {
-    const stars = score(a.errors);
+    const stars = rating(l,a.errors,a.elapsedMs);
     const first = s.best[l.id - 1] === 0;
     const best = s.best.slice();
     best[l.id - 1] = Math.max(best[l.id - 1], stars);
     const bonus = first && s.rewards.indexOf(l.id) < 0 ? l.bonus : 0;
-    const result = { id: a.id, level: l.id, errors: a.errors, stars, bonus, first };
+    const result = { id: a.id, level: l.id, elapsedMs:a.elapsedMs, errors: a.errors, stars, bonus, first };
     return { ...s, rev, best, open: Math.min(ocean.length, Math.max(l.id + 1, s.open)),
         rewards: bonus ? [...s.rewards, l.id] : s.rewards, hints: s.hints + bonus,
         attempt: null, result };
@@ -128,6 +146,9 @@ function victory(s: State, l: Level, a: Attempt, rev: number): State {
 export function reduce(s: State, action: Action, expectedRev = s.rev): Step | null {
     if (expectedRev !== s.rev) return null;
     const rev = s.rev + 1;
+    if (action.type === 'reset') {
+        return {state:{...newProfile(), rev, sound:s.sound, vibration:s.vibration}, effect:{kind:'reset'}};
+    }
     if (action.type === 'toggle') {
         return { state: { ...s, rev, [action.key]: !s[action.key] }, effect: { kind: 'setting' } };
     }
@@ -136,12 +157,16 @@ export function reduce(s: State, action: Action, expectedRev = s.rev): Step | nu
     }
     if (action.type === 'start') {
         if (!Number.isInteger(action.level) || action.level < 1 || action.level > s.open) return null;
-        const attempt: Attempt = { made:[], misses:{}, threshold:action.threshold??4,
+        const attempt: Attempt = { elapsedMs:0, made:[], misses:{}, threshold:action.threshold??4,
             teaching:action.level===6 && !s.trained, id: rev, level: action.level, errors: 0, caught: [], hint: null, positions: {} };
         return { state: { ...s, rev, attempt, result: null }, effect: { kind: 'start' } };
     }
     if (!s.attempt) return null;
     const a = { ...s.attempt, positions: { ...action.positions } };
+    if(action.elapsedMs!==undefined){
+        if(!Number.isSafeInteger(action.elapsedMs) || action.elapsedMs<a.elapsedMs)return null;
+        a.elapsedMs=action.elapsedMs;
+    }
     const l = ocean[a.level - 1];
     if (action.type === 'checkpoint') {
         return { state: { ...s, rev, attempt: a }, effect: { kind: 'save' } };

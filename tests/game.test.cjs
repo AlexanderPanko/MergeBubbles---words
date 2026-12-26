@@ -11,6 +11,23 @@ class Memory {
 }
 const act = pair=>({type:'match',pair,positions:{}});
 const start = level => ({ type: 'start', level });
+test('reset preserves preferences and clears progress in both save slots',()=>{
+    const kv=new Memory(), save=new SaveGame(kv);
+    save.apply({type:'toggle',key:'sound'});
+    save.apply({type:'toggle',key:'vibration'});
+    playAll(save,1);
+    save.apply(start(2));
+    const rev=save.state.rev;
+    save.apply({type:'reset'});
+    const expected={...newProfile(),rev:rev+1,sound:false,vibration:false};
+    assert.deepEqual(save.state,expected);
+    assert.equal(save.apply(start(1),rev),null);
+    for(const [key,value] of kv.entries){
+        const single=new Memory();
+        single.setItem(key,value);
+        assert.deepEqual(new SaveGame(single).state,expected);
+    }
+});
 const match = (item, to, positions = {}) => ({ type: 'match', pair: { item, to }, positions });
 const hint = (visible, prefer) => ({ type: 'hint', visible, prefer, positions: {} });
 function position(level) {
@@ -143,6 +160,35 @@ test('round trip after every move and wave, one-time rewards, unlocked levels an
     assert.deepEqual(store.state.rewards,[3,6,9]);
     store.apply({type:'dismiss'});
     assert.equal(new SaveGame(kv).state.result,null);
+});
+test('individual time targets, single star penalty, persistence and retry',()=>{
+    const {rating,elapsedText}=require('../.work/test/core/Rules');
+    assert.equal(new Set(ocean.map(l=>l.targetSeconds)).size,ocean.length);
+    for(const l of ocean){
+        const limit=l.targetSeconds*1000;
+        assert.ok(limit>0);
+        assert.equal(rating(l,0,limit),3);
+        assert.equal(rating(l,0,limit+1),2);
+        assert.equal(rating(l,0,limit*10),2);
+        assert.equal(rating(l,1,limit+1),1);
+        assert.equal(rating(l,3,limit+1),1);
+    }
+    const kv=new Memory(), store=new SaveGame(kv);
+    store.apply(start(1));
+    const ms=61000;
+    store.apply({type:'checkpoint',positions:{},elapsedMs:ms});
+    const resumed=new SaveGame(kv);
+    assert.equal(resumed.state.attempt.elapsedMs,ms);
+    assert.equal(elapsedText(ocean[0],ms),'1:01');
+    assert.equal(resumed.apply({...match('bucket',0),elapsedMs:1}),null);
+    for(const key of moves(ocean[0]))resumed.apply(match(key,owner(ocean[0],key)));
+    const won=new SaveGame(kv);
+    assert.equal(won.state.result.elapsedMs,ms);
+    assert.equal(won.state.result.stars,2);
+    assert.equal(won.state.open,2);
+    won.apply(start(1));
+    assert.equal(won.state.attempt.elapsedMs,0);
+    assert.equal(won.state.best[0],2);
 });
 test('ratings and replays 2 > 1 > 3, hint exhaustion and hints do not change score', () => {
     assert.deepEqual([0,1,2,3,100].map(score),[3,2,2,1,1]);

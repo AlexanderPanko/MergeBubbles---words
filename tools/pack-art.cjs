@@ -17,7 +17,7 @@ const cells = {
     e: 'cup scope submarine shark whale seal walrus trophy fish',
     ui: 'pearl star bulb chart gear lock compass chest wave',
 };
-const extra='rim lens trunk key treasure dial needle setting sapphire diadem hull periscope velvet jewel pearlLoose duo chartA chartB';
+const extra='rim lens trunk key treasure dial needle setting sapphire diadem hull periscope velvet jewel pearlLoose chain chartA chartB';
 const sheet = [...Object.values(cells),extra].join(' ').split(' ');
 const environments = ['shore','port','reef','wreck','deep','map'];
 const size = 224, cols = 8, rows = Math.ceil(sheet.length/cols);
@@ -96,14 +96,18 @@ async function main() {
     for(const [i,name] of namesExtra.entries()){
         const col=i%4,row=Math.floor(i/4);
         const file=path.join(individual,name+'.png');
+        if(name==='chain'){
+            const pos=sheet.indexOf(name);
+            parts.push({input:path.join(root,'art','chain.svg'),top:Math.floor(pos/cols)*size+6,left:pos%cols*size+6});
+            continue;
+        }
         if(i<16){
             const crop=sharp(source).extract({left:xs[col],top:ys[row],width:xs[col+1]-xs[col],height:ys[row+1]-ys[row]});
             const data=await crop.raw().toBuffer({resolveWithObject:true});
             const {width,height}=data.info;
             for(let k=3;k<data.data.length;k+=4) if(data.data[k]<35)data.data[k]=0;
             const png=await sharp(data.data,{raw:{width,height,channels:4}}).png().toBuffer();
-            if(name!=='duo')await sharp(png).trim({threshold:15}).toFile(file);
-            else {parts.push({input:await sharp(png).resize(size-12,size-12,{fit:'contain',background:'#00000000'}).png().toBuffer(),top:Math.floor((54+i)/cols)*size+6,left:(54+i)%cols*size+6});continue;}
+            await sharp(png).trim({threshold:15}).toFile(file);
         }else{
             const map=path.join(individual,'chart.png');
             const {width:w,height:h}=await sharp(map).metadata();

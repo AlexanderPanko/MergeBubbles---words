@@ -26,9 +26,9 @@ const rowsFor = (count: number) => {
 /** Logical points, origin at the top left of the safe rectangle. */
 export function layout(h: number, count: number): Layout {
     const extra = clamp(h - 625, 0, 330);
-    const y = 157 + extra * 0.235;
+    const y = 126 + extra * 0.235;
     const goalR = 52 + Math.min(extra / 45, 4);
-    const goals = [66, 195, 324].map((x, i) => ({ x, y: y + (i === 1 ? -5 : 2), r: goalR }));
+    const goals = [66, 195, 324].map(x => ({ x, y, r: goalR }));
     const textY = y + 93 + extra * .048;
     const top = textY + 27 + extra * .035;
     const bottom = h - 88 - extra * .1;
@@ -118,7 +118,6 @@ export class Field {
     readonly box: Layout;
     readonly bodies: Body[];
     age = 0;
-    private drift = 0;
     private accumulator = 0;
     constructor(readonly level: Level, a: Attempt, height: number) {
         this.box = layout(height, rawItems(level).length-level.reserve.length);
@@ -158,13 +157,6 @@ export class Field {
     }
     private simulate(dt: number, selected: Item | null) {
         this.age += dt;
-        if (!selected) {
-            this.drift += dt;
-            for (let i=0;i<3;i++) {
-                this.box.goals[i].y = 157 + clamp(this.box.h - 625, 0, 330) * .235
-                    + (i === 1 ? -5 : 2) + 3 * Math.sin(this.drift * .88 + i * 2.23);
-            }
-        }
         for (const b of this.bodies) {
             if (selected === b.key) continue;
             const dx = b.home.x + Math.sin(this.age * .74 + b.phase) * 7 - b.x;

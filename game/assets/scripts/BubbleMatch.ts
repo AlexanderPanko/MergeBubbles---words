@@ -67,6 +67,8 @@ export class BubbleMatch extends Component implements BoardPort {
         input.on(CocosInput.EventType.TOUCH_CANCEL,this.onCancel,this);
         input.on(CocosInput.EventType.MOUSE_WHEEL,this.onWheel,this);
         input.on(CocosInput.EventType.KEY_UP,this.onKey,this);
+        // Capture before the Cocos canvas stops keyboard event propagation.
+        if(sys.isBrowser)window.addEventListener('keydown',this.onBrowserReset,true);
         game.on(Game.EVENT_HIDE,this.onHide,this);
         game.on(Game.EVENT_SHOW,this.onShow,this);
         (globalThis as NativeWindow).oceanBack=()=>this.go('back');
@@ -78,6 +80,7 @@ export class BubbleMatch extends Component implements BoardPort {
         input.off(CocosInput.EventType.TOUCH_CANCEL,this.onCancel,this);
         input.off(CocosInput.EventType.MOUSE_WHEEL,this.onWheel,this);
         input.off(CocosInput.EventType.KEY_UP,this.onKey,this);
+        if(sys.isBrowser)window.removeEventListener('keydown',this.onBrowserReset,true);
         game.off(Game.EVENT_HIDE,this.onHide,this);
         game.off(Game.EVENT_SHOW,this.onShow,this);
         delete (globalThis as NativeWindow).oceanBack;
@@ -157,7 +160,7 @@ export class BubbleMatch extends Component implements BoardPort {
         this.background();
         const {state:s}=this.saves;
         if(this.page==='play') {
-            this.board=new Board(this.ui,this.layer,this.box.h,s,this);
+            this.board=new Board(this.ui,this.layer,this.box,s,this);
         } else {
             this.nav=new Screens(this.ui,this.layer,this.box,s,this.go);
             this.nav[this.page]();
@@ -265,6 +268,7 @@ export class BubbleMatch extends Component implements BoardPort {
     };
     save(action:Action,after:(step:Step)=>void) {
         if(this.pending)return;
+        if(this.board && 'positions' in action)action={...action,elapsedMs:this.board.elapsedMs};
         const step=reduce(this.saves.state,action);
         if(step)this.write({step,after,owner:this.board});
     }
@@ -324,6 +328,19 @@ export class BubbleMatch extends Component implements BoardPort {
     private onShow() {this.hidden=false;}
     private onKey(e:EventKeyboard) {
         if(e.keyCode===KeyCode.ESCAPE && !sys.isNative)this.go('back');
+        if(!sys.isBrowser && e.keyCode===KeyCode.KEY_R)this.resetProgress();
+    }
+    private onBrowserReset=(e:KeyboardEvent)=>{
+        if(e.code==='KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
+            this.resetProgress();
+    };
+    private resetProgress() {
+        if(this.hidden || this.pending)return;
+        this.save({type:'reset'},()=>{
+            this.stopSounds();
+            this.navigate('home');
+            this.notify('Прогресс сброшен');
+        });
     }
     private pointer(e:EventTouch):Point {
         const p=e.getUILocation();

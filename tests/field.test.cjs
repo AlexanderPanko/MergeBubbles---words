@@ -12,6 +12,19 @@ function check(field,a) {
     }
     field.box.goals.forEach((g,i)=>assert.equal(field.target(g,a),done(field.level.groups[i],a.caught)?-1:i));
 }
+test('goal labels stay aligned below the toolbar while bubbles float', ()=>{
+    for(const h of [625,844,955]){
+        const f=new Field(ocean[0],attempt(ocean[0]),h);
+        const {goals,textY}=f.box;
+        const y=goals[0].y;
+        for(let i=0;i<60;i++) f.advance(1/60,null);
+        for(const g of goals){
+            assert.equal(g.y,y);
+            assert.ok(y-g.r-4>=65);
+            assert.ok(y+g.r+12<textY-22);
+        }
+    }
+});
 test('all boards stay tappable after waves, dense saves, resize, 60 and 15 Hz simulation', t=>{
     let sampled=0;
     for(const l of ocean) for(const h of [625,660,693,732,792,854,918,955]) {

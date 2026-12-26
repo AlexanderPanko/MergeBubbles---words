@@ -132,6 +132,30 @@ async function main(){
         '<path d="M116 39 Q480 11 844 39" stroke="white" opacity=".66" stroke-width="5" fill="none"/>');
     await add('replay',128,128,'<path d="M31 38 A42 42 0 1 1 27 86" stroke="white" stroke-width="18" stroke-linecap="round" fill="none"/><path d="M10 15 Q10 8 18 14 L61 52 Q66 59 58 59 H16 Q10 59 10 54Z" fill="white"/>');
     await add('aura',384,384,'<defs><radialGradient id="light"><stop stop-color="white"/><stop offset=".42" stop-color="#fff5ac" stop-opacity=".55"/><stop offset="1" stop-color="#fff7ac" stop-opacity="0"/></radialGradient></defs>'+rect(384,384,0,0,0,'url(#light)'));
+    // Two 4x stopwatch frames fit below the result banner.
+    for(const alert of [false,true]){
+        x=390;y=alert?1840:1714;
+        const rim=alert?['#fff2bb','#ff774c','#ff273d','#ffa16c']:['#ecffff','#46faff','#139cea','#67ddff'];
+        const face=alert?['#ff4a42','#d60d2b','#930028','#d61427']:['#1689cd','#005399','#032765','#075296'];
+        await add(alert?'timerAlert':'timer',528,120,
+            '<defs>'+grad('rim',rim)+grad('face',face)+'</defs>'+
+            rect(520,110,4,9,55,'#001c4a',.55)+rect(522,112,3,2,56,alert?'#83122a':'#003269')+
+            rect(514,104,7,6,52,'url(#rim)')+rect(500,90,14,13,45,'url(#face)')+
+            rect(459,31,34,16,16,'white',.09)+rect(400,4,64,10,2,'white',.62)+
+            '<path d="M473 19Q496 24 502 45" fill="none" stroke="white" stroke-linecap="round" stroke-width="6" opacity=".58"/>');
+    }
+    x=930;y=1714;
+    const ticks=Array.from({length:12},(_,i)=>
+        '<path d="M80 39V'+(i%3?44:49)+'" transform="rotate('+i*30+' 80 87)" stroke="#0a548c" stroke-width="'+(i%3?4:6)+'" stroke-linecap="round"/>').join('');
+    await add('stopwatch',160,160,
+        '<defs>'+gold+grad('dial',['#ffffff','#dcffff','#76dfff'])+'</defs>'+
+        '<g fill="url(#gold)" stroke="#693110" stroke-width="4">'+
+        '<rect x="69" y="12" width="22" height="22" rx="4"/><rect x="56" y="3" width="48" height="16" rx="5"/>'+
+        '<rect x="120" y="25" width="26" height="19" rx="5" transform="rotate(43 133 35)"/>'+
+        '<circle cx="80" cy="87" r="69"/></g>'+
+        '<circle cx="80" cy="87" r="56" fill="url(#dial)" stroke="#9e480e" stroke-width="5"/>'+ticks+
+        '<path d="M27 58 Q38 34 60 30" fill="none" stroke="white" stroke-width="6" stroke-linecap="round"/>'+
+        '<path d="M80 87L59 70" stroke="#034277" stroke-width="12" stroke-linecap="round"/>');
     if(maxY>2048)throw Error('Control sheet overflow');
     const dest=path.join(root,'game','assets');
     await sharp({create:{width:2048,height:maxY,channels:4,background:'#00000000'}})
