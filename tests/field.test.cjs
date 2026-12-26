@@ -1,0 +1,80 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Field, Input, WIDTH, distance } = require('../.work/test/core/Field');
+const { ocean, moves, canPick, owner, done } = require('../.work/test/core/Ocean');
+function attempt(l, id=1) { return {id, level:l.id, errors:0, caught:[], positions:{}, hint:null}; }
+function check(field,a) {
+    for(const b of field.bodies) {
+        assert.ok(b.r>=24);
+        assert.ok(b.x>=b.r && b.x<=WIDTH-b.r && b.y>=field.box.top+b.r-.01 && b.y<=field.box.bottom-b.r+.01);
+        assert.equal(field.itemAt(b).key,b.key);
+        for(const o of field.bodies) if(b!==o) assert.ok(distance(b,o)>=b.r+o.r-1,'Overlapping '+b.key+' '+o.key);
+    }
+    field.box.goals.forEach((g,i)=>assert.equal(field.target(g,a),done(field.level.groups[i],a.caught)?-1:i));
+}
+test('all boards stay tappable after waves, dense saves, resize, 60 and 15 Hz simulation', t=>{
+    let sampled=0;
+    for(const l of ocean) for(const h of [625,660,693,732,792,854,918,955]) {
+        const a=attempt(l,77);
+        let f=new Field(l,a,h);
+        check(f,a);
+        for(let i=0;i<360;i++) {
+            if(i%85===0) f.shock(f.box.goals[(i/85)%3]);
+            f.advance(i<280 ? 1/60 : 1/15,null);
+            check(f,a); sampled++;
+        }
+        a.positions=f.positions();
+        f=new Field(l,a,h===625?955:625);
+        check(f,a);
+        for(const i of moves(l)) a.positions[i]={x:0,y:1};
+        check(new Field(l,a,h),a);
+    }
+    t.diagnostic(sampled+' simulated frames');
+});
+test('all 83 moves work with both gestures, including a release at the edge',()=>{
+    for(const drag of [true,false]) for(const l of ocean) {
+        const a=attempt(l,3);
+        while(a.caught.length<moves(l).length) {
+            const field=new Field(l,a,658), input=new Input(field);
+            const b=field.bodies.find(b=>canPick(l,a.caught,b.key));
+            const to=owner(l,b.key);
+            const target=field.box.goals[to];
+            const edge={x:target.x,y:target.y-target.r};
+            assert.equal(input.grab(1,b,a),'grab');
+            const fixed=field.box.goals.map(g=>g.y);
+            field.advance(.06,b.key);
+            assert.deepEqual(field.box.goals.map(g=>g.y),fixed);
+            if(!drag) {
+                assert.equal(input.release(1,b,a).kind,'tap');
+                assert.equal(input.selected,b.key);
+                input.grab(1,edge,a);
+            }
+            const result=input.release(1,edge,a);
+            assert.equal(result.kind,'pair');
+            assert.deepEqual(result.pair,{item:b.key,to});
+            assert.equal(input.release(1,edge,a).kind,'cancel');
+            a.caught.push(b.key);
+        }
+    }
+});
+test('second finger, cancellation, miss, deselection and shell cannot submit a pair',()=>{
+    const l=ocean[4],a=attempt(l),f=new Field(l,a,795),input=new Input(f);
+    const shell=f.bodies.find(b=>b.key==='snorkel'),b=f.bodies.find(o=>o.key==='crab'),target=f.box.goals[0];
+    assert.equal(input.grab(0,shell,a),'shell');
+    assert.equal(input.release(0,target,a).kind,'cancel');
+    input.grab(5,b,a);input.move(5,target,a);
+    assert.equal(input.grab(7,b,a),'busy');
+    assert.equal(input.release(7,target,a).kind,'cancel');
+    assert.equal(input.hover,0);
+    assert.equal(input.release(5,target,a,true).kind,'cancel');
+    assert.equal(input.hover,-1);
+    input.grab(2,b,a);assert.equal(input.release(2,{x:-100,y:300},a).kind,'miss');
+    input.grab(1,b,a);input.release(1,b,a);
+    assert.ok(input.selected);
+    input.grab(1,b,a);input.release(1,b,a);
+    assert.equal(input.selected,null);
+    input.grab(1,b,a);input.move(1,f.box.goals[1],a);
+    assert.equal(input.hover,1,'hover should not disclose the right answer');
+    input.reset();
+    assert.equal(input.release(1,target,a).kind,'cancel');
+});

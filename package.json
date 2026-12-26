@@ -1,0 +1,17 @@
+{
+  "name": "more-nahodok-tools",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Сборка и проверки игры «Море находок»",
+  "scripts": {
+    "test": "tsc -p tests/tsconfig.json && node --test tests/*.test.cjs",
+    "art": "node tools/pack-art.cjs && node tools/skin.cjs",
+    "cards": "tsc -p tests/tsconfig.json && node tools/cards.cjs",
+    "preview": "node tools/standalone.cjs",
+    "check": "node tools/typecheck.cjs"
+  },
+  "devDependencies": {
+    "sharp": "0.34.5",
+    "typescript": "5.9.3"
+  }
+}

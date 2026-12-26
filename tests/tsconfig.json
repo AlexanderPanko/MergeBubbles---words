@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "ES2020",
+    "rootDir": "../game/assets/scripts",
+    "outDir": "../.work/test",
+    "strict": true,
+    "types": [],
+    "noEmitOnError": true
+  },
+  "include": ["../game/assets/scripts/core/*.ts","../game/assets/scripts/Sprites.ts",
+    "../game/assets/scripts/FrameNames.ts","../game/assets/scripts/Controls.ts"]
+}

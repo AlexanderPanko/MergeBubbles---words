@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="app_name">Море находок</string>
+    <string name="done">Готово</string>
+    <string name="next">Далее</string>
+    <string name="search">Поиск</string>
+    <string name="go">Перейти</string>
+    <string name="send">Отправить</string>
+    <string name="tip_disable_safe_input_type">Клавиатура недоступна</string>
+</resources>

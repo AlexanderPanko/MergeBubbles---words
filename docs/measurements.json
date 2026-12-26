@@ -1,0 +1,45 @@
+{
+  "frames": {
+    "board-9": {
+      "frames": 59,
+      "duration_s": 3.012,
+      "mean_fps": 19.3,
+      "p95_ms": 85.2,
+      "worst_ms": 100.4
+    },
+    "board-9-after-10": {
+      "frames": 63,
+      "duration_s": 2.819,
+      "mean_fps": 22.0,
+      "p95_ms": 68.7,
+      "worst_ms": 79.8
+    },
+    "two-shells": {
+      "frames": 63,
+      "duration_s": 2.566,
+      "mean_fps": 24.2,
+      "p95_ms": 62.9,
+      "worst_ms": 97.3
+    },
+    "result": {
+      "frames": 64,
+      "duration_s": 2.614,
+      "mean_fps": 24.1,
+      "p95_ms": 71.7,
+      "worst_ms": 85.1
+    }
+  },
+  "PSS_kB": [
+    112046,
+    128894,
+    128738,
+    122382,
+    139970,
+    122218,
+    131674,
+    132830,
+    130786,
+    132202,
+    129662
+  ]
+}

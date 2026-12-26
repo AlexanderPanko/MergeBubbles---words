@@ -1,0 +1,223 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { ocean, items, canPick, owner, done, moves, filled, label, hasWave } = require('../.work/test/core/Ocean');
+const { newProfile, reduce, total, score, proposedHint, nextReward } = require('../.work/test/core/Rules');
+const { SaveGame, valid, Journal } = require('../.work/test/core/Storage');
+
+class Memory {
+    entries = new Map();
+    getItem(k) { return this.entries.get(k) ?? null; }
+    setItem(k, v) { this.entries.set(k, v); }
+}
+const start = level => ({ type: 'start', level });
+const match = (item, to, positions = {}) => ({ type: 'match', pair: { item, to }, positions });
+const hint = (visible, prefer) => ({ type: 'hint', visible, prefer, positions: {} });
+function position(level) {
+    const s = newProfile();
+    for (let i=1;i<level;i++) {
+        s.best[i-1]=3;
+        if(ocean[i-1].bonus) s.rewards.push(i);
+    }
+    s.open=level;
+    return reduce(s, start(level)).state;
+}
+function playAll(save, level, errors = 0) {
+    const l = ocean[level-1];
+    save.apply(start(level));
+    const available=moves(l).find(i=>canPick(l,[],i));
+    for (let i=0;i<errors;i++)
+        assert.equal(save.apply(match(available,(owner(l,available)+1)%3)).effect.kind,'error');
+    while (save.state.attempt) {
+        const a = save.state.attempt;
+        const pair = proposedHint(l, a, moves(l));
+        assert.ok(pair);
+        save.apply(match(pair.item,pair.to));
+    }
+}
+test('10 levels, 44 images, 98 memberships, 15 examples, 83 moves, all groups unambiguous', () => {
+    const art = new Set();
+    let examples = 0;
+    assert.deepEqual(ocean.map(l=>l.id), [1,2,3,4,5,6,7,8,9,10]);
+    assert.deepEqual(ocean.map(l=>moves(l).length), [9,6,7,8,9,9,9,8,10,8]);
+    assert.deepEqual(ocean.map(l=>l.groups.filter(g=>g.members.every(i=>!l.shells.includes(i))).length),[3,3,3,3,2,2,1,2,1,1]);
+    for(const l of ocean) {
+        const all = l.groups.flatMap(g=>g.members);
+        assert.equal(l.groups.length, 3);
+        assert.equal(new Set(all).size, all.length);
+        for(const i of l.shells) assert.ok(moves(l).includes(i));
+        for(const g of l.groups) {
+            assert.equal(g.hidden,g.examples===2);
+            examples+=g.examples;
+            assert.equal(filled(g,[]).length,g.examples);
+            if(g.hidden) {
+                assert.equal(label(g,[]),'?');
+                assert.notEqual(label(g,[g.members[2]]),'?');
+            }
+            for(const i of g.members) {
+                assert.ok(items[i]);
+                art.add(i);
+            }
+        }
+    }
+    assert.equal(examples,15);
+    assert.equal(ocean.flatMap(moves).length + examples,98);
+    assert.equal(art.size,44);
+    assert.deepEqual(art,new Set(Object.keys(items)));
+});
+test('all reachable subsets accept a move, no early shell, duplicate or wrong target acceptance', t => {
+    let count = 0, edges = 0;
+    for(const level of ocean) {
+        const visited = new Set(), all = moves(level);
+        function visit(s) {
+            const a = s.attempt;
+            if(!a) {assert.equal(s.result.stars,3); return;}
+            const key = a.caught.slice().sort().join(',');
+            if(visited.has(key)) return;
+            visited.add(key);
+            assert.ok(valid(s));
+            count++;
+            let ways=0;
+            const candidate=proposedHint(level, a, all);
+            assert.ok(candidate && canPick(level,a.caught,candidate.item));
+            for (const i of all) {
+                const dest=owner(level,i);
+                const step=reduce(s,match(i,dest));
+                const locked = !hasWave(level,a.caught) && level.shells.includes(i);
+                if (locked || a.caught.includes(i)) { assert.equal(step,null);continue; }
+                assert.ok(step);
+                assert.equal(step.state.rev,s.rev+1);
+                assert.equal(step.state.attempt?.caught.length ?? all.length,a.caught.length+1);
+                assert.equal(step.effect.firstPop, !hasWave(level,a.caught) && done(level.groups[dest],[...a.caught,i]));
+                assert.deepEqual(step.effect.released,step.effect.firstPop ? level.shells : []);
+                assert.equal(reduce(step.state,match(i,dest),s.rev),null);
+                ways++; edges++;
+                visit(step.state);
+            }
+            assert.ok(ways>0);
+        }
+        visit(position(level.id));
+    }
+    t.diagnostic(count+' nonterminal boards, '+edges+' valid transitions');
+});
+test('round trip after every move and wave, one-time rewards, unlocked levels and final score', () => {
+    const kv=new Memory();let store=new SaveGame(kv);
+    assert.equal(store.apply(start(2)),null);
+    for(const l of ocean) {
+        assert.equal(store.state.open,l.id);
+        store.apply(start(l.id));
+        while(store.state.attempt) {
+            const a=store.state.attempt;
+            const p=proposedHint(l,a,moves(l));
+            const rev=store.state.rev;
+            const action=match(p.item,p.to);
+            store.apply(action);
+            const other=new SaveGame(kv);
+            assert.deepEqual(other.state,store.state);
+            assert.equal(other.apply(action,rev),null);
+            assert.ok(valid(other.state));
+            store=other;
+        }
+        assert.equal(store.state.hints,5+Math.floor(l.id/3));
+        assert.equal(store.state.result.bonus,l.bonus);
+        playAll(store,l.id,4);
+        assert.equal(store.state.result.bonus,0);
+        assert.equal(store.state.result.stars,1);
+        assert.equal(store.state.best[l.id-1],3);
+        assert.equal(store.state.hints,5+Math.floor(l.id/3));
+    }
+    assert.equal(total(store.state),30);
+    assert.equal(store.state.open,10);
+    assert.equal(store.apply(start(11)),null);
+    assert.equal(nextReward(store.state),undefined);
+    assert.deepEqual(store.state.rewards,[3,6,9]);
+    store.apply({type:'dismiss'});
+    assert.equal(new SaveGame(kv).state.result,null);
+});
+test('ratings and replays 2 > 1 > 3, hint exhaustion and hints do not change score', () => {
+    assert.deepEqual([0,1,2,3,100].map(score),[3,2,2,1,1]);
+    const kv=new Memory(); const store=new SaveGame(kv);
+    playAll(store,1,1); assert.equal(total(store.state),2);
+    playAll(store,1,3); assert.equal(total(store.state),2);
+    store.apply(start(1));
+    const visible=moves(ocean[0]);
+    assert.equal(store.apply(hint([])),null);
+    for(let i=0;i<5;i++) {
+        const h=store.apply(hint(visible));
+        const p=h.effect.pair;
+        assert.equal(store.state.hints,4-i);
+        assert.equal(store.apply(hint(visible)),null);
+        const resumed=new SaveGame(kv);
+        assert.deepEqual(resumed.state.attempt.hint,p);
+        assert.equal(resumed.apply(hint(visible)),null);
+        store.apply(match(p.item,p.to));
+    }
+    assert.equal(store.apply(hint(visible)),null);
+    while(store.state.attempt) {
+        const p=proposedHint(ocean[0],store.state.attempt,visible);
+        store.apply(match(p.item,p.to));
+    }
+    assert.equal(total(store.state),3);
+    assert.equal(store.state.hints,0);
+});
+test('closed shells, examples, finished groups and stale callbacks cannot consume moves', () => {
+    let s=position(8);
+    assert.equal(reduce(s,match('coins',0)),null);
+    assert.equal(reduce(s,match('ruby',0)),null);
+    assert.equal(reduce(s,hint(['ruby','cup'])),null);
+    for(const i of ['compass','chart','scope']) s=reduce(s,match(i,1)).state;
+    assert.equal(reduce(s,match('mask',1)),null);
+    const step=reduce(s,hint(['ruby','cup'],'cup'));
+    assert.equal(step.effect.pair.item,'cup');
+    const correct=reduce(step.state,match('cup',0));
+    assert.equal(correct.effect.revealed,true);
+    assert.equal(correct.effect.kind,'correct');
+    assert.equal(reduce(correct.state,match('ruby',0),step.state.rev),null);
+});
+test('read-back failure, quota error, restart after wrong move, corrupt latest, malformed inputs', () => {
+    const kv=new Memory();const store=new SaveGame(kv);
+    store.apply(start(1));
+    const a=store.state;
+    const h=reduce(a,hint(moves(ocean[0])));
+    const original=kv.setItem;
+    kv.setItem=()=>{throw Error('quota');};
+    assert.throws(()=>store.commit(h));
+    assert.equal(store.state,a);
+    kv.setItem=()=>{};
+    assert.throws(()=>store.commit(h));
+    kv.setItem=original;
+    store.commit(h);
+    assert.throws(()=>store.commit(h));
+    assert.equal(store.state.hints,4);
+    const checkpoint=store.state;
+    store.apply(match('bucket',2,{bucket:{x:0.6,y:0.5}}));
+    const restored=new SaveGame(kv);
+    assert.equal(restored.state.attempt.errors,1);
+    assert.deepEqual(restored.state.attempt.positions.bucket,{x:0.6,y:0.5});
+    kv.setItem('finds.save.0','truncated');
+    const fallback=new SaveGame(kv);
+    assert.deepEqual(fallback.state,checkpoint);
+    assert.ok(fallback.warning);
+    fallback.apply({type:'toggle',key:'sound'});
+    assert.equal(new SaveGame(kv).state.sound,false);
+    for (const change of [{errors:-1},{caught:['anchor']},{positions:{bucket:{x:0,y:2}}},{caught:['crab','crab']}])
+        assert.equal(valid({...a,attempt:{...a.attempt,...change}}),false);
+    assert.equal(valid({...a,hints:6}),false);
+    assert.equal(valid({...a,open:11}),false);
+    assert.equal(valid({...a,best:[3]}),false);
+    assert.equal(valid({...a,rewards:[3]}),false);
+    assert.equal(valid({...position(5),attempt:{...position(5).attempt,caught:['snorkel']}}),false);
+});
+test('playtest log bounded, failure non-blocking', () => {
+    const kv = new Memory(); const events = new Journal(kv);
+    events.record('start',1,1);
+    const first = kv.getItem('finds.local.first.1');
+    assert.ok(first);
+    assert.equal(kv.getItem('finds.local.first.5'),null);
+    events.record('start',5,9);
+    for(let i=0;i<310;i++) events.record('start',1,i);
+    assert.equal(JSON.parse(kv.getItem('finds.local.events')).length,300);
+    assert.equal(kv.getItem('finds.local.first.1'),first);
+    assert.ok(kv.getItem('finds.local.first.5'));
+    kv.setItem=()=>{throw Error('full');};
+    assert.doesNotThrow(()=>events.record('miss',1,5));
+});

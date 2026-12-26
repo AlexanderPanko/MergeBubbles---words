@@ -1,0 +1,54 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('android','web','all','check')] [string] $Target = 'all',
+    [string] $Creator = 'C:\ProgramData\cocos\editors\Creator\3.8.8\CocosCreator.exe',
+    [string] $Sdk = "$env:USERPROFILE\AppData\Local\Android\Sdk",
+    [string] $Ndk = "$PSScriptRoot\.work\tools\android-ndk-r27c",
+    [string] $Cmake = "$PSScriptRoot\.work\tools\cmake\bin",
+    [string] $Jdk = 'C:\Program Files\Android\Android Studio\jbr',
+    [ValidateRange(1,64)] [int] $Jobs = 4,
+    [switch] $ReuseNative
+)
+$ErrorActionPreference = 'Stop'
+Push-Location -LiteralPath $PSScriptRoot
+$oldEngine = $env:COCOS_ENGINE
+try {
+    $env:COCOS_ENGINE = Join-Path (Split-Path -Parent $Creator) 'resources\resources\3d\engine'
+    if (!(Test-Path -LiteralPath '.\node_modules\typescript\package.json') -or !(Test-Path -LiteralPath '.\node_modules\sharp\package.json')) {
+        & npm.cmd ci --no-audit --no-fund
+        if ($LASTEXITCODE) {throw 'npm ci failed'}
+    }
+    & npm.cmd test
+    if ($LASTEXITCODE) {throw 'Tests failed'}
+    & npm.cmd run check
+    if ($LASTEXITCODE) {throw 'TypeScript failed'}
+    if ($Target -in 'all','android') {
+        if (!(Test-Path -LiteralPath $Ndk) -and (Test-Path -LiteralPath "$Sdk\ndk\27.2.12479018")) {
+            $Ndk = "$Sdk\ndk\27.2.12479018"
+        }
+        if (!(Test-Path -LiteralPath $Cmake) -and (Test-Path -LiteralPath "$Sdk\cmake\3.22.1\bin")) {
+            $Cmake = "$Sdk\cmake\3.22.1\bin"
+        }
+        if (!(Test-Path -LiteralPath "$Ndk\build\cmake\android.toolchain.cmake") -or !(Test-Path -LiteralPath "$Cmake\cmake.exe")) {
+            throw 'NDK r27c and CMake 3.22.1 required. See docs/BUILD.md or run python tools/android_tools.py --fetch'
+        }
+        & .\tools\export.ps1 -Target android -Creator $Creator -Sdk $Sdk -Ndk $Ndk -Jdk $Jdk
+        if ($ReuseNative) {
+            foreach ($abi in 'arm64-v8a','x86_64') {
+                if (!(Test-Path -LiteralPath ".\.work\apk\lib\$abi\libcocos.so")) {throw "Missing $abi native library. Omit -ReuseNative"}
+            }
+        } else {
+            & .\tools\native.ps1 -Ndk $Ndk -Cmake $Cmake -Jobs $Jobs
+        }
+        & python tools/package.py --engine $env:COCOS_ENGINE --jdk $Jdk --sdk $Sdk
+        if ($LASTEXITCODE) {throw 'APK assembly failed'}
+    }
+    if ($Target -in 'all','web') {
+        & .\tools\export.ps1 -Target web -Creator $Creator
+        & npm.cmd run preview
+        if ($LASTEXITCODE) {throw 'HTML assembly failed'}
+    }
+} finally {
+    $env:COCOS_ENGINE = $oldEngine
+    Pop-Location
+}

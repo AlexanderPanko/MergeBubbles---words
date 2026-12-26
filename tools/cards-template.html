@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<title>Море находок · Проверка иллюстраций</title>
+<style>
+@font-face{font-family:Nunito;src:url(data:font/ttf;base64,%%FONT%%) format('truetype');font-weight:800}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 30% 0%,#19d7dc 0%,#0288ce 40%,#003a83 92%);color:white;font:800 18px/1.26 Nunito,system-ui,sans-serif}
+main{width:min(94vw,420px);text-align:center;padding:24px 12px}
+header{display:flex;align-items:center;justify-content:space-between;font-size:17px}
+#progress{height:8px;border-radius:20px;overflow:hidden;background:#00295b70;margin:12px auto 23px}
+#bar{height:100%;border-radius:20px;background:#a0f69d;width:0;transition:width .2s}
+h1{font-size:clamp(23px,6.6vw,29px);margin:0;text-shadow:0 2px 3px #00326b77}
+figure{margin:28px auto 22px;display:grid;place-items:center;width:108px;aspect-ratio:1;border:2px solid #e8ffff;border-radius:50%;background:radial-gradient(ellipse at 21% 12%,#fff 0%,#fff5 24%,#ffffff65 56%,#9effff8f 74%,white);box-shadow:inset 4px -6px 12px #fff9,0 6px 20px #0138743d}
+img{width:80px;height:80px}
+button{color:#073a73;font:inherit;min-height:56px;background:#dcfbff;border:2px solid #fff8;border-radius:32px;box-shadow:0 4px 0 #025099;cursor:pointer;padding:9px 16px;touch-action:manipulation}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #02478a}
+button:focus-visible{outline:4px solid #ffef85;outline-offset:4px}
+button.primary{background:linear-gradient(#ffec78,#ffb21f);color:#773906;box-shadow:0 4px 0 #d56505}
+#answer{min-height:97px;display:grid;place-items:center}
+#label{font-size:26px}
+#rate{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%}
+#skip{font-size:16px;background:none;color:white;box-shadow:none;border:0;text-decoration:underline;text-underline-offset:4px}
+footer{opacity:.9;font-size:14px;margin-top:27px}
+#unseen{display:grid;gap:6px;grid-template-columns:1fr 1fr;text-align:left;font-size:16px;max-height:min(42vh,max(110px,calc(100svh - 405px)));overflow:auto;margin:20px auto}
+#unseen div{background:#053d8499;border-radius:12px;padding:8px;display:flex;flex-direction:column;align-items:center}
+#unseen img{width:54px;height:54px}
+[hidden]{display:none!important}
+@media(min-height:540px){#rate[hidden]{display:grid!important;visibility:hidden}}
+@media(max-height:610px){main{padding-block:14px}footer{margin-top:16px}#summary p{margin-block:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><span>Море находок</span><span id="counter"></span></header>
+<div id="progress"><div id="bar"></div></div>
+<section id="question">
+<h1>Что на картинке?</h1>
+<figure><img id="picture" alt="Предмет из игры"></figure>
+<div id="answer">
+<button id="show" class="primary">Показать название</button>
+<strong id="label" aria-live="polite" hidden></strong>
+</div>
+<div id="rate" hidden>
+<button id="unknown">Не узнали</button>
+<button id="known" class="primary">Узнали</button>
+</div>
+<button id="skip">Пропустить</button>
+</section>
+<section id="summary" hidden>
+<h1 id="total"></h1>
+<p id="skipped"></p>
+<p id="caption">Стоит проверить ещё раз</p>
+<div id="unseen"></div>
+<button class="primary" id="again">Пройти заново</button>
+</section>
+<footer>Результаты видны только на этом экране<br>и исчезнут после закрытия файла.</footer>
+</main>
+<script>
+const cards=%%CARDS%%;
+const el=id=>document.getElementById(id);
+let index=0,misses=[],skips=0;
+const src=index=>'data:image/png;base64,'+cards[index][1];
+function draw(){
+    const end=index===cards.length;
+    el('counter').textContent=Math.min(index+1,cards.length)+' / '+cards.length;
+    el('bar').style.width=(100*index/cards.length)+'%';
+    el('question').hidden=end;
+    el('summary').hidden=!end;
+    if(end){
+        el('total').textContent='Узнали '+(index-misses.length-skips)+' из '+(index-skips);
+        el('skipped').textContent=skips?'Пропущено — '+skips:'';
+        el('caption').hidden=!misses.length;
+        el('unseen').replaceChildren();
+        for(const i of misses) {
+            const row=document.createElement('div'),image=new Image();
+            image.src=src(i);image.alt='';
+            row.append(image,cards[i][0]);
+            el('unseen').append(row);
+        }
+        return;
+    }
+    el('picture').src=src(index);
+    el('label').hidden=el('rate').hidden=true;
+    el('label').textContent='';
+    el('show').hidden=false;
+}
+el('show').onclick=()=>{
+    el('show').hidden=true;
+    el('label').textContent=cards[index][0];
+    el('label').hidden=el('rate').hidden=false;
+};
+el('known').onclick=()=>{index++;draw()};
+el('unknown').onclick=()=>{misses.push(index++);draw()};
+el('skip').onclick=()=>{index++;skips++;draw()};
+el('again').onclick=()=>{index=skips=0;misses=[];draw()};
+draw();
+</script>
+<pre hidden>%%OFL%%</pre>
+</body>
+</html>

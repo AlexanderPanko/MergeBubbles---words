@@ -1,0 +1,21 @@
+{
+  "platform": "web-mobile",
+  "name": "OceanFinds",
+  "outputName": "web-mobile",
+  "debug": false,
+  "mainBundleCompressionType": "merge_dep",
+  "buildPath": "project://build",
+  "startScene": "fae87c7c-f0e1-4c8c-baf1-0bc06d69f1b9",
+  "scenes": [
+    {
+      "url": "db://assets/scene.scene",
+      "uuid": "fae87c7c-f0e1-4c8c-baf1-0bc06d69f1b9"
+    }
+  ],
+  "packages": {
+    "web-mobile": {
+      "orientation": "portrait",
+      "embedWebDebugger": false
+    }
+  }
+}

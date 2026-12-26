@@ -1,0 +1,37 @@
+{
+  "platform": "android",
+  "name": "OceanFinds",
+  "outputName": "android",
+  "debug": false,
+  "mainBundleCompressionType": "merge_dep",
+  "buildPath": "project://build",
+  "startScene": "fae87c7c-f0e1-4c8c-baf1-0bc06d69f1b9",
+  "scenes": [
+    {
+      "url": "db://assets/scene.scene",
+      "uuid": "fae87c7c-f0e1-4c8c-baf1-0bc06d69f1b9"
+    }
+  ],
+  "packages": {
+    "android": {
+      "packageName": "ru.oceanfinds.puzzle",
+      "appABIs": [
+        "arm64-v8a",
+        "x86_64"
+      ],
+      "apiLevel": 36,
+      "orientation": {
+        "landscapeLeft": false,
+        "landscapeRight": false,
+        "portrait": true,
+        "upsideDown": false
+      },
+      "useDebugKeystore": true,
+      "instant": false
+    },
+    "native": {
+      "encrypted": false,
+      "jsbDebugger": false
+    }
+  }
+}
