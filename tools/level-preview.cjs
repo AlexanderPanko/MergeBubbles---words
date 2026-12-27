@@ -34,11 +34,13 @@ const read = file => fs.readFileSync(path.join(root,file),'utf8');
 const encode = data => JSON.stringify(data).replaceAll('<','\\u003c');
 const font = fs.readFileSync(path.join(root,'game/assets/fonts/Nunito800.ttf')).toString('base64');
 const icon = fs.readFileSync(path.join(root,'art/items/starfish.png')).toString('base64');
+const latest=fs.globSync('dist/*/Offline/b*/*.html',{cwd:root})
+    .sort((a,b)=>Number(path.basename(path.dirname(b)).slice(1))-Number(path.basename(path.dirname(a)).slice(1)))[0];
 const html = read('tools/level-preview.html')
     .replace('%%FONT%%', () => font)
     .replace('%%ICON%%', () => icon)
     .replace('%%LEVELS%%', () => encode(levels))
-    .replace('%%GAME%%', () => encode(read('dist/OceanFinds.html')));
-const out = path.join(root,'dist/OceanLevels.html');
+    .replace('%%GAME%%', () => encode(read(latest || 'dist/OceanFinds.html')));
+const out = path.join(root,'.work/OceanLevels.html');
 fs.writeFileSync(out,html);
 console.log(levels.length,'boards in',out,Buffer.byteLength(html),'bytes');

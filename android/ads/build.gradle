@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' version '9.1.0' }
+def engine = new File(System.getenv('COCOS_ENGINE'), 'native/cocos/platform/android/java')
+android {
+    namespace = 'com.cocos.lib'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'ru.oceanfinds.puzzle'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = providers.gradleProperty('oceanCode').get().toInteger()
+        versionName = file('../../VERSION').text.trim()
+        buildConfigField 'String', 'INTERSTITIAL', '"'+providers.gradleProperty('interstitial').getOrElse('demo-interstitial-yandex')+'"'
+        buildConfigField 'String', 'REWARDED', '"'+providers.gradleProperty('rewarded').getOrElse('demo-rewarded-yandex')+'"'
+    }
+    buildFeatures { buildConfig = true }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['../../platforms/rustore/src',new File(engine,'src'),'../../.work/ads/java']
+        res.srcDirs = ['../res']
+        assets.srcDirs = ['../../game/build/android/data','../../.work/ads/assets']
+        jniLibs.srcDirs = ['../../.work/apk/lib']
+    }
+    packaging.jniLibs.useLegacyPackaging = true
+    buildTypes.release { minifyEnabled = false }
+}
+dependencies {
+    implementation fileTree(dir:new File(engine,'libs'),include:['*.jar'])
+
+    implementation 'com.yandex.android:mobileads:7.18.8'
+}
+

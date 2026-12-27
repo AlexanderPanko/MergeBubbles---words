@@ -1,6 +1,5 @@
 """Assemble a local Cocos Android test APK using only JDK and Android SDK command-line tools."""
 import argparse
-import json
 import os
 from pathlib import Path
 import shutil
@@ -13,7 +12,7 @@ APP = ROOT / 'android'
 OUT = ROOT / '.work' / 'apk'
 DATA = ROOT / 'game' / 'build' / 'android' / 'data'
 KEY = ROOT / '.work' / 'ocean-test.keystore'
-VERSION = json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version']
+VERSION = (ROOT/'VERSION').read_text().strip()
 
 def call(*args, **kw):
     # On Windows aapt2 accepts Unicode working directories but fails to open
@@ -52,14 +51,17 @@ def main():
     parser.add_argument('--unsigned', action='store_true', help='Stop after zipalign for external signing')
     parser.add_argument('--reuse-java', action='store_true', help='Repackage data when Android resources and Java are unchanged')
     parser.add_argument('--diagnostic', action='store_true', help='Debuggable emulator APK with app-private test data access')
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--code', type=int, default=11)
     a = parser.parse_args()
+    version = ['--version-code',str(a.code),'--version-name',VERSION]
     java = a.jdk/'bin'
     tools = a.sdk / 'build-tools/36.0.0'
     platform = a.sdk / 'platforms/android-36/android.jar'
     OUT.mkdir(exist_ok=True, parents=True)
     if not a.reuse_java or not (OUT/'dex/classes.dex').exists():
         call(tools/'aapt2.exe', 'compile', '--dir', APP/'res', '-o', OUT/'res.zip')
-        call(tools/'aapt2.exe', 'link', '--manifest', APP/'AndroidManifest.xml', '-I', platform,
+        call(tools/'aapt2.exe', 'link', '--manifest', APP/'AndroidManifest.xml', *version, '-I', platform,
              '--java', OUT/'generated', '--custom-package', 'com.cocos.lib', '-o', OUT/'resources.apk', OUT/'res.zip')
         build_java(java, tools, platform, a.engine)
     if a.prepare:
@@ -68,7 +70,7 @@ def main():
         sys.exit('Run the Cocos Android export first')
     abis = ['arm64-v8a','x86_64'] if a.abi == 'all' else [a.abi]
     if a.diagnostic:
-        call(tools/'aapt2.exe', 'link', '--manifest', APP/'AndroidManifest.xml', '-I', platform,
+        call(tools/'aapt2.exe', 'link', '--manifest', APP/'AndroidManifest.xml', *version, '-I', platform,
              '--debug-mode', '-o', OUT/'diagnostic.apk', OUT/'res.zip')
     archive = OUT/'unsigned.apk'
     shutil.copyfile(OUT / ('diagnostic.apk' if a.diagnostic else 'resources.apk'), archive)
@@ -89,9 +91,9 @@ def main():
         call(java/'keytool.exe','-genkeypair','-keystore',KEY,'-alias','androiddebugkey',
              '-keyalg','RSA','-keysize','2048','-validity','3650','-dname','CN=Ocean Finds Local Test',
              '-storepass','android','-keypass','android')
-    dest = OUT if a.diagnostic else ROOT / 'dist'
+    dest = OUT
     dest.mkdir(exist_ok=True)
-    apk = dest/('OceanFinds-'+VERSION+'-'+('test' if a.abi=='all' else a.abi)+'.apk')
+    apk = a.output or dest/('OceanFinds-'+VERSION+'-'+('test' if a.abi=='all' else a.abi)+'.apk')
     signer = [java/'java.exe','-jar',tools/'lib/apksigner.jar']
     call(*signer, 'sign', '--ks', KEY, '--ks-pass','pass:android','--ks-key-alias','androiddebugkey',
          '--v4-signing-enabled','false','--out',apk,OUT/'aligned.apk')

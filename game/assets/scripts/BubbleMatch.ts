@@ -1,7 +1,8 @@
 import {
     _decorator, AudioClip, AudioSource, Component, EventKeyboard, EventMouse, EventTouch, Font, game, Game, input,
-    Input as CocosInput, KeyCode, native, Node, SpriteFrame, sys, UITransform, Vec3, view,
+    Input as CocosInput, KeyCode, Node, SpriteFrame, sys, UITransform, Vec3, view,
 } from 'cc';
+import { platform } from './Platform';
 import { clamp, WIDTH } from './core/Field';
 import { ocean } from './core/Ocean';
 import { Action, betweenLevels, Point, reduce, Step } from './core/Rules';
@@ -13,9 +14,6 @@ import { Button, clear, group, ink, pill, scale, UI, white } from './view/UI';
 
 const { ccclass, property } = _decorator;
 type Pending = { step:Step; after:(step:Step)=>void; owner:Board|null };
-type NativeWindow = typeof globalThis & { oceanBack?: ()=>void; oceanAd?: (id:number,status:number)=>void };
-const activity='com/cocos/game/AppActivity';
-let requestId=0;
 
 @ccclass('BubbleMatch')
 export class BubbleMatch extends Component implements BoardPort {
@@ -52,8 +50,7 @@ export class BubbleMatch extends Component implements BoardPort {
     private ads=false;
 
     start() {
-        if(sys.isNative && sys.os===sys.OS.ANDROID)
-            this.ads=!!native.reflection.callStaticMethod(activity,'adsEnabled','()Z');
+        this.ads=platform.ads;
         this.saves=new SaveGame(sys.localStorage);
         this.log=new Journal(sys.localStorage);
         this.ui=new UI(this.frames,this.fonts);
@@ -77,10 +74,10 @@ export class BubbleMatch extends Component implements BoardPort {
         input.on(CocosInput.EventType.MOUSE_WHEEL,this.onWheel,this);
         input.on(CocosInput.EventType.KEY_UP,this.onKey,this);
         // Capture before the Cocos canvas stops keyboard event propagation.
-        if(sys.isBrowser)window.addEventListener('keydown',this.onBrowserReset,true);
+        if(sys.isBrowser && !platform.hosted)window.addEventListener('keydown',this.onBrowserReset,true);
         game.on(Game.EVENT_HIDE,this.onHide,this);
         game.on(Game.EVENT_SHOW,this.onShow,this);
-        (globalThis as NativeWindow).oceanBack=()=>this.go('back');
+        platform.bind(()=>this.go('back'));
     }
     onDestroy() {
         input.off(CocosInput.EventType.TOUCH_START,this.onDown,this);
@@ -89,11 +86,10 @@ export class BubbleMatch extends Component implements BoardPort {
         input.off(CocosInput.EventType.TOUCH_CANCEL,this.onCancel,this);
         input.off(CocosInput.EventType.MOUSE_WHEEL,this.onWheel,this);
         input.off(CocosInput.EventType.KEY_UP,this.onKey,this);
-        if(sys.isBrowser)window.removeEventListener('keydown',this.onBrowserReset,true);
+        if(sys.isBrowser && !platform.hosted)window.removeEventListener('keydown',this.onBrowserReset,true);
         game.off(Game.EVENT_HIDE,this.onHide,this);
         game.off(Game.EVENT_SHOW,this.onShow,this);
-        delete (globalThis as NativeWindow).oceanBack;
-        delete (globalThis as NativeWindow).oceanAd;
+        platform.dispose();
         if(this.ui)this.ui.destroy();
     }
     private resize() {
@@ -147,7 +143,7 @@ export class BubbleMatch extends Component implements BoardPort {
         if(this.page==='play') {
             this.board=new Board(this.ui,this.layer,this.box,s,this);
             if(this.ads && (s.wins??s.best.filter(Boolean).length)%2===1)
-                native.reflection.callStaticMethod(activity,'prepareBreak','()V');
+                platform.prepare();
         } else {
             this.nav=new Screens(this.ui,this.layer,this.box,s,this.go);
             if(this.page==='map')this.nav.map(this.mapFocus);
@@ -222,9 +218,9 @@ export class BubbleMatch extends Component implements BoardPort {
         return true;
     }
     private collectReward(){
-        const receipt=native.reflection.callStaticMethod(activity,'pendingReward','()Ljava/lang/String;') as string;
+        const receipt=platform.pending();
         if(!receipt || this.pending)return false;
-        const ack=()=>native.reflection.callStaticMethod(activity,'ackReward','(Ljava/lang/String;)V',receipt);
+        const ack=()=>platform.ack(receipt);
         const s=this.saves.state;
         if(s.lastReward===receipt || !s.attempt || s.hints || s.attempt.hint){ack();return false;}
         this.save({type:'creditHint',receipt},step=>{
@@ -238,16 +234,11 @@ export class BubbleMatch extends Component implements BoardPort {
         if(this.adBusy)return;
         this.adBusy=true;
         this.dropGesture();this.stopSounds();
-        const id=++requestId,bridge=globalThis as NativeWindow;
-        bridge.oceanAd=(token,status)=>{
-            if(id!==token || !this.adBusy)return;
-            delete bridge.oceanAd;
+        platform.show(reward,status=>{
             this.adBusy=false;
             this.enabledAt=this.sceneAge+.2;
             done(status);
-        };
-        try {native.reflection.callStaticMethod(activity,'showAd','(IZ)V',id,reward);}
-        catch {bridge.oceanAd?.(id,-1);}
+        });
     }
     private go=(cmd:Command,id?:number)=>{
         if(this.adBusy)return;
@@ -358,8 +349,8 @@ export class BubbleMatch extends Component implements BoardPort {
     }
     private stopSounds(){for(const src of this.audio)src.stop();}
     haptic(seconds:number) {
-        if(!this.saves.state.vibration || this.hidden || !sys.isNative || sys.os!==sys.OS.ANDROID)return;
-        native.reflection.callStaticMethod('com/cocos/lib/CocosHelper','vibrate','(F)V',seconds);
+        if(!this.saves.state.vibration || this.hidden)return;
+        platform.vibrate(seconds);
     }
     private onHide() {
         this.hidden=true;this.dropGesture();this.stopSounds();

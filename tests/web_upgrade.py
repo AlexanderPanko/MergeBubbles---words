@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 from web_route import Route, open_game, sync_playwright
-from web_smoke import ROOT
+from web_smoke import ROOT, latest_html
 
 
 def upgrade(page, old, target):
@@ -30,7 +30,7 @@ def upgrade(page, old, target):
     before = r.state()
     assert before['open'] == 10 and all(before['best'])
     r.shot('previous-result')
-    shutil.copyfile(ROOT/'dist/OceanFinds.html', target)
+    shutil.copyfile(latest_html(), target)
     page.reload(wait_until='domcontentloaded')
     r.wait_ready()
     loaded = r.state()

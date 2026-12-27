@@ -1,3 +1,4 @@
+import { platform } from '../Platform';
 import { Node } from 'cc';
 import { MAX_STARS, moves, ocean, PAGE_SIZE } from '../core/Ocean';
 import { Scenery } from './Scenery';
@@ -279,8 +280,8 @@ export class Screens {
                 enabled?'turquoise':'sky',mark,18);
             at(toggle.getChildByName(mark)!,-32,-2);
         };
-        option('sound','Звук',y+116);
-        option('vibration','Вибрация',y+195);
+        option('sound','Звук',y+(platform.hosted?155:116));
+        if(!platform.hosted)option('vibration','Вибрация',y+195);
         this.button('Close','Готово',y+287,'back',223,60);
     }
     adOffer() {

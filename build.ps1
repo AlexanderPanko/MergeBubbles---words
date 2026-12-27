@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('android','web','all','check')] [string] $Target = 'all',
+    [ValidateSet('android','web','all','check','offline','rustore','yandex','demo','update-test')] [string] $Target = 'all',
     [string] $Creator = 'C:\ProgramData\cocos\editors\Creator\3.8.8\CocosCreator.exe',
     [string] $Sdk = "$env:USERPROFILE\AppData\Local\Android\Sdk",
     [string] $Ndk = "$PSScriptRoot\.work\tools\android-ndk-r27c",
@@ -13,16 +13,20 @@ $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 $oldEngine = $env:COCOS_ENGINE
 try {
+    New-Item -ItemType Directory -Force .work | Out-Null
+    $lock = [IO.File]::Open("$PSScriptRoot/.work/build.lock",'OpenOrCreate','ReadWrite','None')
     $env:COCOS_ENGINE = Join-Path (Split-Path -Parent $Creator) 'resources\resources\3d\engine'
     if (!(Test-Path -LiteralPath '.\node_modules\typescript\package.json') -or !(Test-Path -LiteralPath '.\node_modules\sharp\package.json')) {
         & npm.cmd ci --no-audit --no-fund
         if ($LASTEXITCODE) {throw 'npm ci failed'}
     }
+    & python tests/builds.py
+    if ($LASTEXITCODE) {throw 'Build numbering tests failed'}
     & npm.cmd test
     if ($LASTEXITCODE) {throw 'Tests failed'}
     & npm.cmd run check
     if ($LASTEXITCODE) {throw 'TypeScript failed'}
-    if ($Target -in 'all','android') {
+    if ($Target -in 'all','android','rustore','offline','demo','update-test') {
         if (!(Test-Path -LiteralPath $Ndk) -and (Test-Path -LiteralPath "$Sdk\ndk\27.2.12479018")) {
             $Ndk = "$Sdk\ndk\27.2.12479018"
         }
@@ -40,15 +44,18 @@ try {
         } else {
             & .\tools\native.ps1 -Ndk $Ndk -Cmake $Cmake -Jobs $Jobs
         }
-        & python tools/package.py --engine $env:COCOS_ENGINE --jdk $Jdk --sdk $Sdk
-        if ($LASTEXITCODE) {throw 'APK assembly failed'}
     }
-    if ($Target -in 'all','web') {
+    if ($Target -in 'all','web','yandex','offline') {
         & .\tools\export.ps1 -Target web -Creator $Creator
-        & npm.cmd run preview
-        if ($LASTEXITCODE) {throw 'HTML assembly failed'}
+    }
+    if ($Target -eq 'check') {return}
+    $targets = if ($Target -eq 'all') { @('offline','yandex','rustore') } else { @($Target) }
+    foreach ($platform in $targets) {
+        & python -X utf8 tools/release.py $platform
+        if ($LASTEXITCODE) {throw "Packaging failed: $platform"}
     }
 } finally {
+    if ($lock) {$lock.Dispose()}
     $env:COCOS_ENGINE = $oldEngine
     Pop-Location
 }

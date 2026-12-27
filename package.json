@@ -7,7 +7,7 @@
     "test": "tsc -p tests/tsconfig.json && node --test tests/*.test.cjs",
     "art": "node tools/pack-art.cjs && node tools/skin.cjs",
     "cards": "tsc -p tests/tsconfig.json && node tools/cards.cjs",
-    "preview": "node tools/standalone.cjs",
+    "preview": "node platforms/offline/standalone.cjs",
     "check": "node tools/typecheck.cjs"
   },
   "devDependencies": {

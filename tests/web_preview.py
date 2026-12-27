@@ -27,7 +27,7 @@ def check(page):
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('console', lambda m: errors.append(m.text[:270]) if m.type == 'error' else None)
     page.context.set_offline(True)
-    page.goto((ROOT/'dist/OceanLevels.html').as_uri(), wait_until='domcontentloaded')
+    page.goto((ROOT/'.work/OceanLevels.html').as_uri(), wait_until='domcontentloaded')
     try:
         page.wait_for_function('document.getElementById("notice").hidden===true',timeout=35000)
         assert page.evaluate('game.saves.state.attempt.level') == 11

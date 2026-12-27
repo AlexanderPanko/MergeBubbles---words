@@ -12,6 +12,10 @@ OUT.mkdir(exist_ok=True,parents=True)
 os.environ.setdefault('PLAYWRIGHT_BROWSERS_PATH', str(Path.home() / 'AppData/Local/ms-playwright'))
 URL = 'http://ocean.test/'
 
+def latest_html():
+    files=(ROOT/'dist').glob('*/Offline/b*/*.html')
+    return max(files,key=lambda p:int(p.parent.name[1:]),default=ROOT/'dist/OceanFinds.html')
+
 def local(route,reference,html):
     u=urlsplit(route.request.url)
     if html:
@@ -46,7 +50,7 @@ def open_game(playwright, w, h, reference=False, html=False, ratio=1):
     page.route('**/*',lambda route:local(route,reference,html))
     if html:
         page.context.set_offline(True)
-    page.goto((ROOT/'dist/OceanFinds.html').as_uri() if html else URL, timeout=60000, wait_until='domcontentloaded')
+    page.goto(latest_html().as_uri() if html else URL, timeout=60000, wait_until='domcontentloaded')
     return browser,page
 
 def screenshot(page,name):

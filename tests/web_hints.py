@@ -4,7 +4,7 @@ from web_smoke import ROOT, sync_playwright
 
 def check(p):
     p.context.set_offline(True)
-    p.goto((ROOT/'dist/OceanLevels.html').as_uri(),wait_until='domcontentloaded')
+    p.goto((ROOT/'.work/OceanLevels.html').as_uri(),wait_until='domcontentloaded')
     p.wait_for_function('document.getElementById("notice").hidden===true',timeout=45000)
     r=Embedded(p)
     for n in [1,11,41,91,100]:

@@ -1,6 +1,4 @@
 """Verify the assembled test build and package only distributable project files."""
-import hashlib
-import json
 from pathlib import Path
 import re
 import struct
@@ -8,15 +6,15 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 DIST=ROOT/'dist'
-VERSION=json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version']
+VERSION=(ROOT/'VERSION').read_text().strip()
 NAME='OceanFinds-'+VERSION
 APK=DIST/(NAME+'-test.apk')
 HTML=DIST/'OceanFinds.html'
 PREVIEW=DIST/'OceanLevels.html'
 GALLERY=DIST/'OceanGallery.html'
 SOURCE=DIST/(NAME+'-source.zip')
-FILES=['README.md','build.ps1','.gitignore','package.json','package-lock.json','game/package.json','game/tsconfig.json']
-DIRS=['android','art','docs','game/assets','game/settings','game/.creator','licenses','tests','tools']
+FILES=['VERSION','VERSIONS.md','CHANGELOG.md','README.md','build.ps1','.gitignore','package.json','package-lock.json','game/package.json','game/tsconfig.json']
+DIRS=['platforms','marketing','configs','android','art','docs','game/assets','game/settings','game/.creator','licenses','tests','tools']
 
 def verify_elf(blob,abi):
     assert blob[:6]==b'\x7fELF\x02\x01'
@@ -73,15 +71,10 @@ def source_zip():
         assert z.testzip() is None
         assert len(z.namelist())==len(set(z.namelist()))
         assert 'OceanFinds/game/assets/scene.scene' in z.namelist()
-        assert sum(n.startswith('OceanFinds/art/items/') and n.endswith('.png') for n in z.namelist())==115
+        assert 'OceanFinds/platforms/yandex-games/yandex.js' in z.namelist()
+        assert 'OceanFinds/platforms/rustore/src/OceanAds.java' in z.namelist()
         print('Source archive OK:',len(z.namelist()),'files')
 if __name__=='__main__':
-    verify_apk()
-    if not HTML.exists() or HTML.stat().st_size<1_000_000:raise FileNotFoundError('Run npm run preview')
+    (ROOT/'.work').mkdir(exist_ok=True)
+    SOURCE=ROOT/'.work'/(NAME+'-source.zip')
     source_zip()
-    lines=[]
-    for f in [APK,HTML,SOURCE]+[p for p in (PREVIEW,GALLERY) if p.is_file()]:
-        with f.open('rb') as binary:
-            lines.append(hashlib.file_digest(binary,'sha256').hexdigest()+'  '+f.name)
-        print(f.name,f.stat().st_size,'bytes')
-    (DIST/'SHA256SUMS.txt').write_text('\n'.join(lines)+'\n',encoding='ascii')
