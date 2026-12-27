@@ -310,27 +310,47 @@
         "__expectedType__": "cc.SpriteFrame"
       },
       {
-        "__uuid__": "eff8284f-a8bb-4793-af36-06e24eb7aa10@f9941",
+        "__uuid__": "8922d536-4d97-4c1b-addd-0873f6f114c8@f9941",
         "__expectedType__": "cc.SpriteFrame"
       },
       {
-        "__uuid__": "fd8f31d5-f8c9-4417-9161-6de2e7a9d8c1@f9941",
+        "__uuid__": "12480319-db33-42f1-95f4-27990dd6cfd2@f9941",
         "__expectedType__": "cc.SpriteFrame"
       },
       {
-        "__uuid__": "cdac82f6-7cd5-41c6-afee-cec948a18c3c@f9941",
+        "__uuid__": "165534a0-336d-4ce2-abc7-7eaac55932ab@f9941",
         "__expectedType__": "cc.SpriteFrame"
       },
       {
-        "__uuid__": "d2a0ed1a-caec-42d1-81bb-914d87f67695@f9941",
+        "__uuid__": "55307d9e-3ae1-4225-a3e4-1ed4c4ed811e@f9941",
         "__expectedType__": "cc.SpriteFrame"
       },
       {
-        "__uuid__": "060baec1-525d-4ed6-8fa3-30a19b58e406@f9941",
+        "__uuid__": "713184db-e9ef-457a-b235-78bd625705d0@f9941",
         "__expectedType__": "cc.SpriteFrame"
       },
       {
-        "__uuid__": "3241ddda-484b-4053-bff9-139b5da545bf@f9941",
+        "__uuid__": "6786bdd7-e586-4960-b7cc-4f9efa664b5f@f9941",
+        "__expectedType__": "cc.SpriteFrame"
+      },
+      {
+        "__uuid__": "96b3ac50-4de4-4a80-b3c0-b86bc2397fa1@f9941",
+        "__expectedType__": "cc.SpriteFrame"
+      },
+      {
+        "__uuid__": "afd001e0-8837-40a8-a63c-34ed17276a1f@f9941",
+        "__expectedType__": "cc.SpriteFrame"
+      },
+      {
+        "__uuid__": "c6bc26fd-bcce-44b7-b5ec-0fa84c89e19c@f9941",
+        "__expectedType__": "cc.SpriteFrame"
+      },
+      {
+        "__uuid__": "f818453f-1e97-46ca-8b22-c95aae96d402@f9941",
+        "__expectedType__": "cc.SpriteFrame"
+      },
+      {
+        "__uuid__": "17150aff-5f53-40b6-94be-ca9229e7f8c1@f9941",
         "__expectedType__": "cc.SpriteFrame"
       }
     ],

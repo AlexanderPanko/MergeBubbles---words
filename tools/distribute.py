@@ -12,6 +12,8 @@ VERSION=json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version']
 NAME='OceanFinds-'+VERSION
 APK=DIST/(NAME+'-test.apk')
 HTML=DIST/'OceanFinds.html'
+PREVIEW=DIST/'OceanLevels.html'
+GALLERY=DIST/'OceanGallery.html'
 SOURCE=DIST/(NAME+'-source.zip')
 FILES=['README.md','build.ps1','.gitignore','package.json','package-lock.json','game/package.json','game/tsconfig.json']
 DIRS=['android','art','docs','game/assets','game/settings','game/.creator','licenses','tests','tools']
@@ -56,7 +58,8 @@ def source_zip():
     paths=[ROOT/f for f in FILES]
     for folder in DIRS:
         paths.extend(f for f in (ROOT/folder).rglob('*') if f.is_file()
-                      and '__pycache__' not in f.parts and f.suffix not in ['.pyc','.log'])
+                      and not {'__pycache__','.gradle','build'}.intersection(f.parts)
+                      and f.name!='local.properties' and f.suffix not in ['.pyc','.log'])
     blocked={'.work','build','profiles','library','temp','node_modules','.git','.idea','.codex'}
     with zipfile.ZipFile(SOURCE,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for f in sorted(paths):
@@ -70,14 +73,14 @@ def source_zip():
         assert z.testzip() is None
         assert len(z.namelist())==len(set(z.namelist()))
         assert 'OceanFinds/game/assets/scene.scene' in z.namelist()
-        assert sum(n.startswith('OceanFinds/art/items/') and n.endswith('.png') for n in z.namelist())==61
+        assert sum(n.startswith('OceanFinds/art/items/') and n.endswith('.png') for n in z.namelist())==115
         print('Source archive OK:',len(z.namelist()),'files')
 if __name__=='__main__':
     verify_apk()
     if not HTML.exists() or HTML.stat().st_size<1_000_000:raise FileNotFoundError('Run npm run preview')
     source_zip()
     lines=[]
-    for f in [APK,HTML,SOURCE]:
+    for f in [APK,HTML,SOURCE]+[p for p in (PREVIEW,GALLERY) if p.is_file()]:
         with f.open('rb') as binary:
             lines.append(hashlib.file_digest(binary,'sha256').hexdigest()+'  '+f.name)
         print(f.name,f.stat().st_size,'bytes')

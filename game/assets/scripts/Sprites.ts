@@ -8,5 +8,13 @@ export const sheet = [
     'pearl star bulb chart gear lock compass chest wave',
     'rim lens trunk key treasure dial needle setting sapphire diadem hull periscope velvet jewel pearlLoose chain chartA chartB',
 ].join(' ').split(' ');
+export const voyageSheet = [
+    'cone scoop iceCream coconut straw drink watermelon pineapple sunscreen',
+    'ringFloat rope lifebuoy vest whistle flare staves hoops barrel',
+    'cameraBody objective camera tripod flash film crate sack container',
+    'pole reel keel mast pail handle frame shades tank',
+    'shrimp lobster hermit squid nautilus snail jellyfish seahorse ray',
+    'flatBall pump ball deck skeg surfboard disc paddles rake',
+].join(' ').split(' ');
 export const CELL = 224;
 export const COLUMNS = 8;

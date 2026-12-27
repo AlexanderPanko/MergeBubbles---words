@@ -34,3 +34,8 @@ Get-Content "$log-errors.log" -Tail 8
 if ($p.ExitCode -notin 0,36 -or !(Select-String -Quiet -Path "$log.log" -Pattern 'build Task .* Finished in')) {
     throw "Creator failed (exit $($p.ExitCode)). See $log.log and $log-errors.log"
 }
+# Use the engine's zero-duration splash setting in both distributable exports.
+$data = if ($Target -eq 'android') { 'android/data' } else { 'web-mobile' }
+$settingsPath = Join-Path $project "build/$data/src/settings.json"
+& node -e "const fs=require('node:fs'),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,'utf8'));s.splashScreen={totalTime:0,logo:{type:'none'},background:{type:'none'}};fs.writeFileSync(p,JSON.stringify(s));" $settingsPath
+if ($LASTEXITCODE) {throw 'Failed to configure startup screen'}

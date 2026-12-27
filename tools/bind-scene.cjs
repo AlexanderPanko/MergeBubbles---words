@@ -5,9 +5,11 @@ const sharp=require('sharp');
 const assets=path.resolve(__dirname,'..','game','assets');
 const frames={
     atlas:'ocean-atlas.png',controls:'controls.png',bubble:'myc5-bubble.png',glove:'myc5-glove.png',
-    logo:'logo.png',hero:'hero.png',shore:'shore.jpg',port:'port.jpg',reef:'reef.jpg',
-    wreck:'wreck.jpg',deep:'deep.jpg',map:'map.jpg',
+    logo:'logo.png',hero:'hero.png',voyages:'voyages.png',
 };
+for(const name of fs.readdirSync(path.join(assets,'sprites')).filter(s=>/^sea\d{2}\.jpg$/.test(s)).sort()){
+    frames[path.parse(name).name]=name;
+}
 const read=file=> JSON.parse(fs.readFileSync(path.join(assets,file),'utf8'));
 const write=(file,data)=>fs.writeFileSync(path.join(assets,file),JSON.stringify(data,null,2)+'\n');
 function ref(file,type,sub='') {

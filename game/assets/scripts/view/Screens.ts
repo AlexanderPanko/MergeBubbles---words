@@ -1,11 +1,12 @@
 import { Node } from 'cc';
-import { moves, ocean, places } from '../core/Ocean';
+import { MAX_STARS, moves, ocean, PAGE_SIZE } from '../core/Ocean';
+import { Scenery } from './Scenery';
 import { clockText, elapsedText, overTime, Point, score, State, total } from '../core/Rules';
 import { clamp, WIDTH } from '../core/Field';
 import { alpha, at, Button, group, ink, navy, pill, ring, scale, UI, white } from './UI';
 
 export type Page = 'home'|'map'|'play'|'result'|'summary';
-export type Modal = 'pause'|'settings'|'confirm'|'saveError';
+export type Modal = 'pause'|'settings'|'confirm'|'saveError'|'adOffer';
 export type Command = Page|'settings'|'pause'|'back'|'start'|'next'|'retry'|'replace'|'sound'|'vibration'|'retrySave'|'hint';
 export type Navigate = (action: Command, id?: number) => void;
 export type Viewport = { h: number; width: number; height: number; cx: number; cy: number };
@@ -33,9 +34,9 @@ export class Screens {
         return this.ui.button(this.root,id,label,195,y,w,h,()=>this.go(action),style,icon,size);
     }
     private scoreBadge(x:number,y:number) {
-        pill(this.root,x,y,99,36,'#083d83',222,'#9bffff',1.8);
-        this.ui.image(this.root,'star',x-35,y-1,40);
-        this.ui.text(this.root,total(this.s)+' / 30',x+13,y,18,white,64);
+        pill(this.root,x,y,116,36,'#083d83',222,'#9bffff',1.8);
+        this.ui.image(this.root,'star',x-44,y-1,39);
+        this.ui.text(this.root,total(this.s)+' / '+MAX_STARS,x+13,y,17,white,82);
     }
     private gear() {
         this.ui.round(this.root,'Settings','gear',352,39,55,()=>this.go('settings'),'sky',.66);
@@ -43,7 +44,7 @@ export class Screens {
 
     home() {
         const {ui,root,h,s}=this;
-        this.scoreBadge(69,39);
+        this.scoreBadge(77,39);
         this.gear();
         const logoY = 76 + (h-204)*.196;
         const logo=ui.fit(root,'logo',195,logoY,353,Math.min(201,h*.235));
@@ -56,21 +57,8 @@ export class Screens {
         });
         const complete = !!s.best[ocean.length-1];
         const main = s.attempt ? 'Продолжить' : complete ? 'Итоги мира' : s.open > 1 ? 'Уровень '+s.open : 'Начать';
-        const pulse=group(root,'Pulse',195,mainY);
-        const play=ui.button(pulse,'Start',main,195,mainY,286,73,()=>this.go(
+        ui.button(root,'Start',main,195,mainY,286,73,()=>this.go(
             complete && !s.attempt ? 'summary':'start',s.attempt?.level||s.open),'gold','play',28);
-        at(play,0,0);
-        const glint=ui.image(play,'glint',0,-2,49);
-        glint.setSiblingIndex(1);
-        alpha(glint,0);
-        this.animate.push(t=>{
-            const phase=t%3.2;
-            const f=Math.min(1,phase/1.65);
-            scale(pulse,1+.038*Math.sin(Math.PI*f)**2);
-            const sweep=clamp((phase-.35)/.92,0,1);
-            at(glint,202*(sweep-.5),-2);
-            alpha(glint,Math.sin(Math.PI*sweep)*.83);
-        });
         this.button('Map','Карта',mainY+77,'map',218,58,'sky','chart',22);
         if(s.attempt) {
             const l=ocean[s.attempt.level-1];
@@ -83,6 +71,13 @@ export class Screens {
     }
 
     private route?:Node;
+    private first=0;
+    turnPage(direction:number) {
+        const index=this.first+direction*PAGE_SIZE;
+        if(index<0 || index>=ocean.length)return;
+        const active=this.s.attempt?.level || this.s.open;
+        this.go('map',active>index && active<=index+PAGE_SIZE ? active : index+1);
+    }
     private levels:Button[]=[];
     private offset=0;
     private motion?:{from:number;to:number;duration:number;elapsed:number;swipe:boolean};
@@ -102,9 +97,8 @@ export class Screens {
         if(this.scrollable)this.fading.push({node,y,radius});
     }
     get mapHeight(){
-        const r=this.ui.art.map.rect;
-        const width=clamp(this.box.width,WIDTH,WIDTH*1.1);
-        return Math.max(this.h,Math.ceil(width*r.height/r.width));
+        // Keep five rows clear of the fixed navigation on compact screens.
+        return Math.max(this.h,Math.ceil(clamp(this.box.width,WIDTH,WIDTH*1.1)*2.1));
     }
     get scrollable(){return !!this.route && this.mapHeight>this.h;}
     scrollBy(delta:number) {
@@ -120,73 +114,105 @@ export class Screens {
             if(item.node.active)alpha(item.node,clamp((distance-73)/11,0,1));
         }
     }
-    map() {
+    map(focusLevel:number) {
         const {ui,s}=this,h=this.mapHeight;
+        const first=this.first=Math.floor((focusLevel-1)/PAGE_SIZE)*PAGE_SIZE;
+        const lastId=Math.min(ocean.length,first+PAGE_SIZE);
         const root=this.route=group(this.root,'Route');
-        const rect=ui.art.map.rect;
-        const bgHeight=Math.max(h,this.box.height);
-        const bgWidth=bgHeight*rect.width/rect.height;
-        ui.image(root,'map',this.box.cx,this.box.cy+(h-this.h)/2,bgWidth,bgHeight);
+        const place=ocean[first].place;
+        const scenery=new Scenery(ui,root,this.box,place,h);
+        this.animate.push(t=>scenery.render(t));
         const pts:Point[]=[];
-        const names=Object.values(places);
+        const names=place.stops;
         const d=clamp(h*.085,52,68);
         const start=Math.max(h*.185,96+d*.5);
         const last=Math.min(h*.853,h-89-.60*d);
-        const gap=(last-start)/4;
+        const gap=(last-start)/(names.length-1);
         const bend=clamp((h-640)/34,0,6);
         const trail=group(root,'Trail');
-        for(let i=0;i<5;i++){
+        for(let i=0;i<names.length;i++){
             const direction=i%2===0 ? 1 : -1;
             const y=start+i*gap;
             const x=195-direction*51;
             pts.push({x:x-53*direction,y:y-bend},{x:x+53*direction,y:y+bend});
             const label=names[i];
-            const w=label.length>10?206:Math.max(89,label.length*11+23);
+            const w=clamp(label.length*10+26,89,166);
             const caption=group(root,'Place',x,y-d*.5-21);
             this.mapItem(caption,-caption.position.y,13);
-            pill(caption,0,0,w,26,'#075083',255,'#77e7ff',1.2);
+            pill(caption,0,0,w,26,place.shade,249,place.light,1.4);
             ui.text(caption,label,0,0,16,white,w-12);
         }
         for(let i=1;i<pts.length;i++){
             const a=pts[i-1],b=pts[i];
-            const diff=Math.hypot(b.x-a.x,b.y-a.y);
-            for(let k=d/2;k<diff-d*.42;k+=12) {
-                const f=k/diff;
-                const x=a.x+(b.x-a.x)*f+(i%2===0?(i%4===0?-39:39)*Math.sin(f*Math.PI):0);
-                const y=a.y+(b.y-a.y)*f+(i%2?-6*Math.sin(f*Math.PI):0);
-                const dot=ui.image(trail,'trailDot',x,y,6,6,i<s.open?'#ffea79':'#98eaf7');
+            // End each turn above the next caption, clear of its lettering and rim.
+            const turn=i%2===0;
+            const dx=b.x-a.x,dy=b.y-a.y;
+            const distance=Math.hypot(dx,dy);
+            const start=(d/2+8)/distance;
+            const end=turn ? 1-(d/2+21+23-bend)/dy : 1-start;
+            const intervals=Math.max(1,Math.round(distance*(end-start)/12));
+            for(let j=0;j<=intervals;j++) {
+                const f=start+(end-start)*j/intervals;
+                const x=a.x+dx*f+(turn?(i%4===0?-24:24)*Math.sin(f*Math.PI):0);
+                const y=a.y+dy*f-(turn?0:6*Math.sin(f*Math.PI));
+                const dot=group(trail,'Waypoint',x,y);
+                ui.image(dot,'trailDot',0,0,8,8,place.shade);
+                ui.image(dot,'trailDot',0,0,5.6,5.6,first+i<s.open?'#ffea79':white);
                 this.mapItem(dot,y,3);
             }
         }
-        pts.forEach(({x,y},i)=>{
-            const id=i+1, current=s.attempt?.level===id || (!s.attempt && id===s.open && !s.best[i]);
+        pts.slice(0,lastId-first).forEach(({x,y},i)=>{
+            const id=first+i+1, current=s.attempt?.level===id || (!s.attempt && id===s.open && !s.best[id-1]);
             const locked=id>s.open;
             if(current) {
                 const glow=ring(root,x,y,d*.54,'#fff597',3);
                 this.mapItem(glow,y,d/2);
-                this.animate.push(t=>scale(glow,1+.07*Math.sin(3*t)));
             }
             const n=ui.round(root,'Level-'+id,'',x,y,d,()=>this.go('start',id),locked?'slate':current?'gold':'turquoise');
             this.mapItem(n,y,d/2);
-            ui.text(n,String(id),0,-2,d*.44,white,47,locked?'#34547b':current?'#a95b06':'#056262');
+            // Animate the artwork only. Scroll and press feedback use the outer button.
+            const face=current?group(n,'Pulse'):n;
+            if(current){
+                n.getChildByName('orb-gold')!.setParent(face);
+                const glint=ui.image(face,'glint',0,0,d*.46);
+                alpha(glint,0);
+                this.animate.push(t=>{
+                    const phase=t%3.2;
+                    const f=Math.min(1,phase/1.65);
+                    scale(face,1+.055*Math.sin(Math.PI*f)**2);
+                    const sweep=clamp((phase-.35)/.92,0,1);
+                    at(glint,d*.56*(sweep-.5),-d*.08);
+                    alpha(glint,Math.sin(Math.PI*sweep)*.83);
+                });
+            }
+            ui.text(face,String(id),0,id>=100 ? -4 : -2,d*(id>=100 ? .35 : .44),white,49,locked?'#34547b':current?'#a95b06':'#056262');
             if(locked) ui.image(n,'lock',d*.32,d*.24,d*.42);
-            else if(s.best[i]) ui.stars(n,0,d*.42,s.best[i],d*.315,3);
+            else if(s.best[id-1]) ui.stars(face,0,d*.42,s.best[id-1],d*.315,3);
             else if(current) {
-                const mark=ui.image(n,'play',d*.36,d*.28,d*.30);
+                const mark=ui.image(face,'play',d*.36,d*.28,d*.30);
                 mark.angle=-6;
             }
         });
         this.levels=ui.buttons.slice();
-        const focus=pts[(s.attempt?.level||s.open)-1];
+        const focus=pts[focusLevel-first-1];
         this.scrollBy(focus.y-this.h/2);
         // Keep navigation and the current attempt reachable at either end.
         const fixed=this.root,margin=14,headerY=40,footerY=this.h-40;
         // The circular rim spans 94% of the sprite. The star projects past the badge.
         const backRadius=53*.47,backX=margin+backRadius;
-        const badgeX=WIDTH-margin-50;
-        const titleX=(backX+backRadius+badgeX-55)/2;
+        const badgeX=WIDTH-margin-58;
+        const titleX=161;
         ui.round(fixed,'Back','back',backX,headerY,53,()=>this.go('home'));
-        ui.text(fixed,'Океан',titleX,headerY,29,white,139,navy);
+        ui.text(fixed,'Океан  ·  '+(first+1)+'–'+lastId,titleX,headerY-12,16,white,174,navy);
+        ui.text(fixed,place.name,titleX,headerY+10,20,white,180,navy);
+        const pageButton=(dir:number,enabled:boolean)=>{
+            const arrow=ui.round(fixed,dir<0?'PreviousPage':'NextPage','scroll',WIDTH/2+dir*165,this.h/2,48,
+                ()=>this.turnPage(dir),enabled?'turquoise':'slate',.56);
+            arrow.getChildByName('scroll')!.angle=dir*90;
+            if(!enabled)alpha(arrow,.46);
+        };
+        pageButton(-1,first>0);
+        pageButton(1,lastId<ocean.length);
         this.scoreBadge(badgeX,headerY);
         if(this.scrollable){
             const canGoDown=()=>this.offset<this.mapHeight-this.h;
@@ -198,8 +224,11 @@ export class Screens {
                 at(icon,0,-2+1.6*Math.sin(t*4));
             });
         }
-        if(s.best[ocean.length-1]) this.button('Summary','Итоги мира',footerY,'summary',210,53,'gold','trophy',19);
-        else if(s.attempt) this.button('Continue','Продолжить',footerY,'play',220,53,'gold','play',19);
+        if(s.attempt) this.button('Continue','Продолжить',footerY,'play',220,53,'gold','play',19);
+        else if(s.best[ocean.length-1]) this.button('Summary','Итоги мира',footerY,'summary',210,53,'gold','trophy',19);
+        else if(s.open<=first || s.open>lastId) {
+            ui.button(fixed,'Current','К уровню '+s.open,195,footerY,215,53,()=>this.go('map',s.open),'sky','chart',19);
+        }
         else ui.text(fixed,'Выберите уровень',195,footerY,18,white,320,navy,1);
     }
 
@@ -217,7 +246,7 @@ export class Screens {
         ui.image(root,'oceanPanel',195,y+height/2,348,height);
         ui.image(root,'banner',195,y+15,368,84);
         ui.text(root,title,195,y+8,27,white,276,'#043681');
-        ui.image(root,'starfish',46,y+42,51).angle=16;
+        ui.image(root,level%PAGE_SIZE===0?'pearl':'starfish',46,y+42,51).angle=16;
         ui.image(root,'shellClosed',343,y+42,49).angle=-15;
         ui.text(root,'Уровень '+level+' · '+ocean[level-1].name,195,y+73,17,white,288,navy,1);
         return y;
@@ -226,7 +255,8 @@ export class Screens {
         const {ui,root}=this,a=this.s.attempt!;
         const y=this.oceanDialog('Пауза',a.level,471);
         const count=a.caught.length,total=moves(ocean[a.level-1]).length;
-        pill(root,195,y+111,234,25,'#002859',225,'#76edff',1.5);
+        const place=ocean[a.level-1].place;
+        pill(root,195,y+111,234,25,place.shade,244,place.light,1.5);
         if(count)pill(root,82+113*count/total,y+111,226*count/total,18,'#02cc9c');
         ui.image(root,'pearl',78,y+110,37);
         ui.text(root,'Собрано '+count+' из '+total,195,y+110,15,white,202,navy);
@@ -252,6 +282,13 @@ export class Screens {
         option('sound','Звук',y+116);
         option('vibration','Вибрация',y+195);
         this.button('Close','Готово',y+287,'back',223,60);
+    }
+    adOffer() {
+        const y=this.panel(365,'Нет подсказок',26);
+        this.ui.image(this.root,'bulb',195,y+95,48);
+        this.ui.text(this.root,'За полный просмотр рекламы\nвы получите +1 подсказку',195,y+151,18,ink,298,'',1);
+        this.button('Watch','Смотреть рекламу',y+228,'hint',267,59,'gold','',20);
+        this.button('Cancel','Не сейчас',y+298,'back',225,55,'sky','',19);
     }
     confirm(id:number) {
         const a=this.s.attempt!;
@@ -325,7 +362,8 @@ export class Screens {
             ui.image(root,'bulb',124,y+305,36);
             ui.text(root,'+1 подсказка',214,y+305,18,'#fff797',163,navy);
         } else {
-            ui.text(root,r.level===ocean.length?'Все уровни пройдены':'Далее · '+ocean[r.level].name,
+            ui.text(root,r.level===ocean.length?'Все уровни пройдены':'Далее · '+
+                (r.level%PAGE_SIZE===0 ? ocean[r.level].place.name : ocean[r.level].name),
                 195,y+305,16,'#c7fcff',276,'',1);
         }
         this.button('Next',r.level===ocean.length?'Итоги мира':'Далее',y+364,'next',276,69,'gold','play');
@@ -340,9 +378,9 @@ export class Screens {
         const y=this.panel(502,'Океан пройден!');
         const prize=this.ui.image(this.root,'trophy',195,y+159,152);
         this.animate.push(t=>at(prize,195,y+159+Math.sin(t*2)*4));
-        this.ui.image(this.root,'star',131,y+273,43);
-        this.ui.text(this.root,total(this.s)+' / 30',218,y+273,35,ink,147);
-        this.ui.text(this.root,total(this.s)===30?'Собраны все звёзды!':'Лучший результат сохранён',195,y+319,19,ink,302,'',1);
+        this.ui.image(this.root,'star',94,y+273,46);
+        this.ui.text(this.root,total(this.s)+' / '+MAX_STARS,219,y+273,35,ink,195);
+        this.ui.text(this.root,total(this.s)===MAX_STARS?'Собраны все звёзды!':'Лучший результат сохранён',195,y+319,19,ink,302,'',1);
         this.button('Map','Карта',y+372,'map',253,62,'gold','chart');
         this.button('Home','В меню',y+442,'home',215,56,'sky','',21);
     }

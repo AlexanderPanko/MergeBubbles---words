@@ -45,6 +45,10 @@ def replays():
     tap(195,HEIGHT/2+121)
     time.sleep(1.6)
     screenshot('full-map')
+    # Return from the last leg to the introductory leg used for the replay test.
+    for _ in range((len(s['best'])-1)//10):
+        tap(99,40)
+        time.sleep(.6)
     tap(91,HEIGHT*.853-6)
     s=after(s)
     assert s and s['attempt']['level']==9
@@ -97,15 +101,15 @@ def background(s):
     time.sleep(1)
     return t
 def wave(s):
-    # The locked shark and walrus make treasure the first group that can burst.
+    # Stop immediately before the move that frees the two shells.
     while True:
-        t,fx=move(s,False)
-        time.sleep(.9)
-        if fx['key']=='crown':break
-        assert not fx['pop']
-        s=t
+        step=json.loads(subprocess.run(['node',str(ROOT/'tests/android_move.cjs')],input=json.dumps(
+            {'attempt':s['attempt'],'height':HEIGHT}).encode(),stdout=subprocess.PIPE,check=True).stdout)
+        if step['firstWave']:break
+        s,fx=move(s,False)
+        time.sleep(1.6)
     def pop():
-        out,fx=move(t,True)
+        out,fx=move(s,True)
         assert fx['firstWave']
         time.sleep(1.95)
         return out

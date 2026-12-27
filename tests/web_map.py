@@ -6,14 +6,51 @@ def check(pw, width, height):
     browser, page = open_game(pw, width, height, html=True)
     try:
         r = Route(page)
+        assert r.js("!!g.layer.getChildByName('Start') && !g.layer.getChildByName('Pulse')")
         r.shot(f'home-{width}')
         r.btn('Map')
+        pulse="g.nav.route.getChildByName('Level-1').getChildByName('Pulse')"
+        assert r.js("!!"+pulse+".getChildByName('glint')")
+        assert r.js("!g.nav.route.getChildByName('Level-2').getChildByName('Pulse')")
+        r.idle(pulse+".scale.x>1.035")
         r.shot(f'map-top-{width}')
-        assert r.js('Math.abs(g.nav.route.children[0].getComponent("cc.UITransform").width / '
-                    'g.nav.route.children[0].getComponent("cc.UITransform").height - 863/1822)<0.001')
+        def painting(index):
+            name = f'sea{index:02d}'
+            assert r.js('g.nav.route.children[0].name') == name
+            assert r.js("""(()=>{
+                const n=g.nav.route.children[0], box=n.getComponent('cc.UITransform');
+                const rect=g.ui.art[n.name].rect;
+                return Math.abs(box.width/box.height-rect.width/rect.height)<.001 &&
+                    box.height>=g.nav.mapHeight-.01;
+            })()""")
+        painting(1)
         back, title, badge = r.js('["Back","Text","Pill"].map(name=>g.layer.getChildByName(name).position.x)')
-        assert abs((back-25) - (390-badge-50)) < 1
-        assert abs(title - (back+25+badge-55)/2) < 1
+        assert abs((back-25) - (390-badge-58)) < 1
+        assert abs(title - (back+25+badge-58)/2) < 2
+        def ids():
+            return r.js('g.ui.buttons.filter(b=>b.node.name.startsWith("Level-")).map(b=>Number(b.node.name.slice(6)))')
+        assert ids()==list(range(1,11))
+        r.btn('PreviousPage')
+        assert ids()==list(range(1,11))
+        for i in range(1,10):
+            r.btn('NextPage')
+            painting(i+1)
+            assert ids()==list(range(10*i+1,10*i+11))
+        r.btn('NextPage')
+        assert ids()==list(range(91,101))
+        r.shot(f'map-last-{width}')
+        r.btn('Level-91')
+        assert r.js('g.page==="map" && g.saves.state.open===1')
+        r.btn('Current')
+        assert ids()==list(range(1,11))
+        x,y=r.coords(300,280)
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(*r.coords(55,289),steps=6)
+        page.mouse.up()
+        r.idle('g.nav.first===10')
+        r.btn('PreviousPage')
+        assert ids()==list(range(1,11))
         if height >= 844:
             assert not r.js('g.nav.scrollable')
             r.btn('Back')

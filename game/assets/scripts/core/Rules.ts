@@ -1,9 +1,10 @@
-import { ingredient, rawItems, isLocked, CONTENT, done, filled, hasWave, Item, Level, moves, ocean, owner } from './Ocean';
+import { ingredient, rawItems, isLocked, CONTENT, done, filled, hasWave, Item, items, label, Level, moves, ocean, owner } from './Ocean';
 
 export type Point = { x: number; y: number };
 export type Positions = Partial<Record<Item, Point>>;
 export type Pair = { item: Item; to: number; other?:Item };
 export interface Attempt {
+    rewarded?: boolean;
     elapsedMs: number;
     id: number;
     level: number;
@@ -17,6 +18,7 @@ export interface Attempt {
     positions: Positions;
 }
 export interface Result {
+    rewarded?: boolean;
     elapsedMs?: number;
     id: number;
     level: number;
@@ -26,6 +28,8 @@ export interface Result {
     first: boolean;
 }
 export interface State {
+    wins?:number;
+    lastReward?:string;
     trained:boolean;
     format: 1;
     content: number;
@@ -44,6 +48,7 @@ export type Action =
     | { type: 'start'; level: number; threshold?: number }
     | { type: 'toggle'; key: 'sound' | 'vibration' }
     | { type: 'dismiss' }
+    | { type: 'creditHint'; receipt:string }
     | ({ positions: Positions; elapsedMs?: number } & (
         | { type: 'checkpoint' }
         | { type: 'hint'; visible: Item[]; prefer?: Item }
@@ -53,7 +58,7 @@ export interface Effect {
     kind: 'merge' | 'bounce' | 'start' | 'hint' | 'error' | 'correct' | 'pop' | 'save' | 'setting' | 'dismiss' | 'reset';
     pair?: Pair;
     resultItem?: Item;
-    refill?: boolean;
+    refill?: Item[];
     auto?: Pair;
     released?: Item[];
     revealed?: boolean;
@@ -90,15 +95,33 @@ export function nextReward(s: State) {
 export function goal(l: Level, a: Attempt, index: number) {
     return filled(l.groups[index], a.caught);
 }
-// A wave consumes the whole reserve atomically. Each merge and each catch free one slot.
+// Each placement or merge frees one slot. Deal the reserve in balanced batches
+// of up to four so the field never exceeds nine items, even at threshold five.
+// Recompute the cursor from accepted actions to resume mid-wave without extra save data.
+export function reserveLeft(l:Level,a:Attempt) {
+    let remaining = l.reserve.length;
+    let onBoard = l.openingSize - a.caught.length - a.made.length;
+    while (remaining && onBoard <= a.threshold) {
+        const limit = l.reserve.length >= 8 ? 3 : 4;
+        const batch = Math.ceil(remaining / Math.ceil(remaining / limit));
+        onBoard += batch;
+        remaining -= batch;
+    }
+    return remaining;
+}
 export function stocked(l:Level,a:Attempt) {
-    return l.reserve.length>0 && 8-a.caught.length-a.made.length>a.threshold;
+    return reserveLeft(l,a) > 0;
+}
+function refill(l:Level,a:Attempt,before:number) {
+    const after = reserveLeft(l,a);
+    if (before > after) return l.reserve.slice(l.reserve.length-before, l.reserve.length-after);
+    return undefined;
 }
 export function boardKeys(l:Level,a:Attempt):Item[] {
-    const waiting=stocked(l,a);
+    const dealt = l.reserve.length - reserveLeft(l,a);
     return rawItems(l).filter(id=>{
         const r=ingredient(l,id);
-        return !(waiting && l.reserve.includes(id)) && !(r && a.made.includes(r.result));
+        return l.reserve.indexOf(id) < dealt && !(r && a.made.includes(r.result));
     }).concat(a.made).filter(id=>!a.caught.includes(id));
 }
 export function playable(l:Level,a:Attempt,id:Item) {
@@ -107,6 +130,13 @@ export function playable(l:Level,a:Attempt,id:Item) {
 export function partner(l:Level,a:Attempt,id:Item) {
     const other=ingredient(l,id)?.parts.find(i=>i!==id);
     return other && playable(l,a,other) && playable(l,a,id) ? other : undefined;
+}
+export function hintText(level:Level,a:Attempt) {
+    if(!a.hint)return '';
+    const {item,other,to}=a.hint;
+    if(other)return items[item]+' + '+items[other];
+    const title=label(level.groups[to],a.caught);
+    return items[item]+' → '+(title==='?' ? ['группа слева','группа по центру','группа справа'][to] : title);
 }
 export function proposedHint(l: Level, a: Attempt, visible: Item[], prefer?: Item): Pair | null {
     if (a.hint) return a.hint;
@@ -126,14 +156,17 @@ export function proposedHint(l: Level, a: Attempt, visible: Item[], prefer?: Ite
     const item = ready.reduce((x, y) => cost(y) < cost(x) ? y : x);
     return { item, to: owner(l, item) };
 }
+export function betweenLevels(s:State) {
+    return !s.attempt && !!s.wins && s.wins%2===0 && s.result?.level!==ocean.length;
+}
 function victory(s: State, l: Level, a: Attempt, rev: number): State {
     const stars = rating(l,a.errors,a.elapsedMs);
     const first = s.best[l.id - 1] === 0;
     const best = s.best.slice();
     best[l.id - 1] = Math.max(best[l.id - 1], stars);
     const bonus = first && s.rewards.indexOf(l.id) < 0 ? l.bonus : 0;
-    const result = { id: a.id, level: l.id, elapsedMs:a.elapsedMs, errors: a.errors, stars, bonus, first };
-    return { ...s, rev, best, open: Math.min(ocean.length, Math.max(l.id + 1, s.open)),
+    const result = { id: a.id, level: l.id, elapsedMs:a.elapsedMs, errors: a.errors, stars, bonus, first, ...(a.rewarded ? {rewarded:true} : {}) };
+    return { ...s, rev, best, wins:(s.wins??s.best.filter(Boolean).length)+1, open: Math.min(ocean.length, Math.max(l.id + 1, s.open)),
         rewards: bonus ? [...s.rewards, l.id] : s.rewards, hints: s.hints + bonus,
         attempt: null, result };
 }
@@ -161,6 +194,11 @@ export function reduce(s: State, action: Action, expectedRev = s.rev): Step | nu
             teaching:action.level===6 && !s.trained, id: rev, level: action.level, errors: 0, caught: [], hint: null, positions: {} };
         return { state: { ...s, rev, attempt, result: null }, effect: { kind: 'start' } };
     }
+    if(action.type==='creditHint'){
+        if(!action.receipt || action.receipt===s.lastReward || s.hints!==0 ||
+           !s.attempt || s.attempt.hint || s.attempt.teaching)return null;
+        return {state:{...s,rev,hints:1,lastReward:action.receipt,attempt:{...s.attempt,rewarded:true}},effect:{kind:'save'}};
+    }
     if (!s.attempt) return null;
     const a = { ...s.attempt, positions: { ...action.positions } };
     if(action.elapsedMs!==undefined){
@@ -176,23 +214,23 @@ export function reduce(s: State, action: Action, expectedRev = s.rev): Step | nu
         const pair = proposedHint(l, a, action.visible, action.prefer);
         if (!pair) return null;
         a.hint = pair;
-        return { state: { ...s, rev, attempt: a, hints: s.hints - 1 }, effect: { kind: 'hint', pair } };
+        return { state: { ...s, rev, attempt: a, hints:s.hints-1 }, effect: { kind: 'hint', pair } };
     }
 
     const { item, to, other } = action.pair;
     if(!playable(l,a,item))return null;
-    const pending=stocked(l,a);
+    const pending=reserveLeft(l,a);
     const recipe=ingredient(l,item);
     if(other!==undefined && (item===other || !playable(l,a,other)))return null;
     if(other && recipe && recipe.parts.includes(other)){
-        a.hint=null;
+        if(a.hint && (a.hint.item===item || a.hint.item===other))a.hint=null;
         a.made=a.made.concat(recipe.result);
         const pos=a.positions[other];
         if(pos)a.positions[recipe.result]=pos;
         delete a.positions[item];delete a.positions[other];
         a.teaching=false;
         return {state:{...s,rev,attempt:a,trained:s.trained||s.attempt.teaching},
-            effect:{kind:'merge',pair:action.pair,resultItem:recipe.result,refill:pending&&!stocked(l,a)}};
+            effect:{kind:'merge',pair:action.pair,resultItem:recipe.result,refill:refill(l,a,pending)}};
     }
     if(a.teaching)return null;
     if(recipe || other){
@@ -208,19 +246,19 @@ export function reduce(s: State, action: Action, expectedRev = s.rev): Step | nu
     }
     const g = l.groups[to];
     if (!g || done(g, a.caught)) return null;
-    a.hint = null;
     if (owner(l, item) !== to) {
         a.errors += 1;
         return { state: { ...s, rev, attempt: a }, effect: { kind: 'error', pair: action.pair } };
     }
+    if(a.hint?.item===item)a.hint=null;
     const beforeWave = hasWave(l, a.caught);
     const revealed = g.hidden && filled(g, a.caught).length === g.examples;
     a.caught = a.caught.concat(item);
     delete a.positions[item];
     const pop = done(g, a.caught);
-    const released = pop && !beforeWave ? l.shells.slice() : [];
+    const released = pop ? l.shells.filter(i => isLocked(l,s.attempt!.caught,i) && !isLocked(l,a.caught,i)) : [];
     const effect: Effect = { kind: pop ? 'pop' : 'correct', pair: action.pair, released, revealed,
-        refill:pending&&!stocked(l,a), firstPop: pop && !beforeWave };
+        refill:refill(l,a,pending), firstPop: pop && !beforeWave };
     const state = a.caught.length === moves(l).length
         ? victory(s, l, a, rev) : { ...s, rev, attempt: a };
     return { state, effect };

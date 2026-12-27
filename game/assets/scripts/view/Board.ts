@@ -1,12 +1,13 @@
 import { Graphics, Label, Node, Sprite, UITransform } from 'cc';
 import { Body, clamp, Field, Input } from '../core/Field';
-import { ingredient, done, filled, hasWave, isLocked, Item, items, label, Level, ocean } from '../core/Ocean';
-import { boardKeys, Pair, partner, stocked, Action, Attempt, nextReward, Point, Positions, clockText, score, State, Step } from '../core/Rules';
+import { ingredient, done, filled, hasWave, isLocked, Item, items, label, Level, ocean, PAGE_SIZE } from '../core/Ocean';
+import { boardKeys, hintText, proposedHint, Pair, partner, stocked, reserveLeft, Action, Attempt, nextReward, Point, Positions, clockText, score, State, Step } from '../core/Rules';
 import { alpha, at, circle, clear, color, group, navy, paint, pill, ring, scale, UI, white } from './UI';
 import type { Viewport } from './Screens';
 import { Journal } from '../core/Storage';
 
 export interface BoardPort {
+    offerHint():boolean;
     save(action: Action, after: (step:Step)=>void): void;
     pause(): void;
     finish(): void;
@@ -15,10 +16,10 @@ export interface BoardPort {
     log: Journal;
 }
 interface ItemView {
-    root:Node; glass:Node; picture:Node; selected:Node; guide:Node;
-    marker?:Node; shell?:Node; lock?:Node; glow?:Node;
+    root:Node; glass:Node; picture:Node; selected:Node; guide:HintMark;
+    marker?:Node; shell?:Node; lock?:Node; secondLock?:Node; glow?:Node;
 }
-interface TargetView { root:Node; face:Node; content:Node; hover:Node; guide:Node; bad:Node; }
+interface TargetView { root:Node; face:Node; content:Node; hover:Node; guide:HintMark; bad:Node; }
 interface Animation {
     view: ItemView; t: number; step: Step; key: Item; to: number; from: Point; target: Point;
     arrived: boolean; popped: boolean; released: boolean; waveAt: number; end: number;
@@ -27,6 +28,37 @@ const edges=['#94ffba','#ffe0ff','#ffe77c'];
 const fills=['#006856','#6b349e','#914810'];
 const ease=(t:number)=>1-Math.pow(1-clamp(t,0,1),3);
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
+// Native Cocos can lose geometry drawn before an initially inactive node's
+// first frame. Keep the Graphics component mounted and draw on demand.
+class HintMark {
+    private readonly g:Graphics;
+    private visible=false;
+    constructor(parent:Node,private r:number,y=0){
+        this.g=paint(parent,0,y,'HintMark');
+    }
+    get active(){return this.visible;}
+    get node(){return this.g.node;}
+    set active(value:boolean){
+        if(value===this.visible)return;
+        this.visible=value;
+        const {g,r}=this;
+        g.clear();
+        if(!value)return;
+        if(!r){
+            g.fillColor=color('#032d66',245);
+            g.roundRect(11.5,-17.5,367,35,17);g.fill();
+            g.strokeColor=color('#ffdd54');g.lineWidth=2;
+            g.roundRect(11.5,-17.5,367,35,17);g.stroke();
+            return;
+        }
+        g.strokeColor=color('#633709');g.lineWidth=6;
+        g.circle(0,0,r+2);g.stroke();
+        g.strokeColor=color('#ffdc35');g.lineWidth=4.5;
+        g.circle(0,0,r+2);g.stroke();
+        g.strokeColor=color('#fffacd');g.lineWidth=1.25;
+        g.circle(0,0,r+.5);g.stroke();
+    }
+}
 
 class Stopwatch {
     private root:Node;
@@ -85,10 +117,12 @@ export class Board {
     private items = new Map<Item,ItemView>();
     private targets:TargetView[] = [];
     private instruction: Label;
+    private hintBand:HintMark;
     private clock:Stopwatch;
     private timeMs:number;
     get elapsedMs(){return Math.floor(this.timeMs);}
     private hintCount: Label;
+    private reserveCount?: Label;
     private effects: Graphics;
     private demo?:{root:Node;hand:Node;ghost:Node;trail:Graphics};
     private bursts:{root:Node;age:number;large:boolean;parts:Node[]}[]=[];
@@ -110,7 +144,11 @@ export class Board {
         const box=this.field.box;
 
         ui.round(root,'Pause','pause',33,35,48,()=>port.pause(),'sky',.50);
-        ui.text(root,'Уровень '+this.level.id,164,35,21,white,145,navy);
+        const {id,place}=this.level;
+        const finale=id%PAGE_SIZE===0;
+        pill(root,161,35,185,50,place.shade,211,finale?'#ffda67':place.light,finale?2.3:1.3,20);
+        ui.text(root,'Уровень '+id,161,24,20,finale?'#ffe684':white,160,navy);
+        ui.text(root,place.name,161,46,15,white,169,navy,1);
         this.timeMs=this.a.elapsedMs;
         this.clock=new Stopwatch(ui,root,this.level);
         this.clock.update(this.elapsedMs,score(this.a.errors)>1);
@@ -119,13 +157,14 @@ export class Board {
             const n=group(root,'Target-'+i,x,y);
             const face=group(n,'Face');
             const hover=ring(face,0,0,r+1,'#ffffff',4);
-            const guide=ring(face,0,0,r+1,'#ffec55',4);
+            const guide=new HintMark(face,r);
             const bad=ring(face,0,0,r+1,'#ff735e',5);
             hover.active=guide.active=bad.active=false;
             this.targets.push({root:n,hover,guide,bad,face,content:group(face,'Content')});
             this.drawGoal(i,done(this.level.groups[i],this.a.caught));
         }
-        this.instruction=ui.text(root,'\n',195,box.textY,17,white,370,navy,1);
+        this.hintBand=new HintMark(root,0,box.textY);
+        this.instruction=ui.text(root,'\n',195,box.textY,17,white,346,navy,1);
         this.instruction.node.getComponent(UITransform)!.setContentSize(1110,145);
 
         const hint=ui.button(root,'Hint','Подсказка',195,box.hintY,174,49,()=>this.hint(),'gold','bulb',16);
@@ -133,6 +172,13 @@ export class Board {
         circle(badge,0,0,14,'#ffec91');
         circle(badge,0,0,12,navy);
         this.hintCount=ui.text(badge,String(state.hints),0,0,15,white,21);
+        if(this.level.id>10 && this.level.reserve.length) {
+            const stock=group(root,'Reserve',54,box.hintY);
+            pill(stock,0,0,79,31,place.shade,238,place.light,1.3);
+            ui.image(stock,'bubble',-26,-1,22);
+            this.reserveCount=ui.text(stock,'',11,0,15,white,52);
+            this.updateReserve();
+        }
 
         for(const b of this.field.bodies) this.makeBubble(b);
         this.effects=paint(root,0,0,'Water');
@@ -167,7 +213,13 @@ export class Board {
     private autoUntil=0;
     private reaction?:{t:number;pair:Pair;from:Point;step:Step;created:boolean;extra?:Node};
     private body(id:Item){return this.field.bodies.find(b=>b.key===id)!;}
-    private refresh(refill=false){
+    private updateReserve(){
+        if(!this.reserveCount)return;
+        const n=reserveLeft(this.level,this.a);
+        this.reserveCount.node.parent!.active=n>0;
+        this.reserveCount.string='Ещё '+n;
+    }
+    private refresh(refill?:Item[]){
         const {field,a}=this;
         field.sync({...a,positions:this.positions()});
         const live=new Set(field.bodies.map(b=>b.key));
@@ -176,8 +228,9 @@ export class Board {
         });
         for(const b of field.bodies)if(!this.items.has(b.key))this.makeBubble(b);
         if(refill){
-            this.rising={t:0,keys:this.level.reserve};
-            for(const id of this.level.reserve)this.items.get(id)!.root.active=false;
+            this.updateReserve();
+            this.rising={t:0,keys:refill};
+            for(const id of refill)this.items.get(id)!.root.active=false;
         }
     }
     private drawGuidance(){
@@ -191,7 +244,7 @@ export class Board {
             }
         }
         const teach=a.teaching;
-        const guide=teach?{item:'lens' as Item,other:'rim' as Item}:this.autoUntil>this.age?this.auto:a.hint;
+        const guide=teach?{item:'lens' as Item,other:'rim' as Item}:a.hint??(this.autoUntil>this.age?this.auto:undefined);
         if(this.hand)this.hand.active=teach&&!input.active&&!input.selected;
         if(this.shade)this.shade.active=teach;
         if(!guide?.other || this.reaction || this.animation || this.entering(guide.item) || this.entering(guide.other))return;
@@ -201,7 +254,7 @@ export class Board {
         for(const b of [x,y]){
             const v=this.items.get(b.key)!;
             v.guide.active=true;
-            alpha(v.guide,.85+.15*Math.sin(this.age*7));
+            alpha(v.guide.node,.85+.15*Math.sin(this.age*7));
             if(!input.active)scale(v.root,pulse);
         }
         if(input.active?.dragging)return;
@@ -265,7 +318,7 @@ export class Board {
             scale(v.root,1-.6*f);scale(this.items.get(other!)!.root,1-.3*f);
             if(fx.t<.19)return;
             fx.created=true;
-            this.refresh(!!effect.refill);
+            this.refresh(effect.refill);
             const b=this.body(result);
             this.burst(b,false);this.port.sfx(1,.7);this.port.haptic(.022);
             const n=this.items.get(result)!.root;
@@ -279,7 +332,10 @@ export class Board {
         const flash=Math.sin(Math.PI*t);
         alpha(z,flash);
         switch(result){
-            case 'mask':at(z,(t-.5)*b.r,-4);scale(z,.55);break;
+            case 'glasses':case 'mask':at(z,(t-.5)*b.r,-4);scale(z,.55);break;
+            case 'camera':scale(z,1.35*flash);at(z,6,2);break;
+            case 'ball':case 'lifebuoy':at(z,Math.sin(t*5)*b.r*.53,Math.cos(t*5)*b.r*.53);scale(z,.58);break;
+            case 'drink':case 'iceCream':at(z,b.r*.35,-t*b.r*.75);scale(z,.75);break;
             case 'treasure':
                 alpha(z,1-ease(t));alpha(v.picture,ease(t));scale(z,1.45);at(z,0,-12*t);break;
             case 'chart':at(z,(t-.5)*b.r,(t-.5)*b.r);scale(z,.55);break;
@@ -311,6 +367,8 @@ export class Board {
             ui.text(n,title,0,r-4,14,white,110,navy);
             return;
         }
+        // Keep painted fish and moving silhouettes out of the examples.
+        circle(n,0,0,r-2,['#45d5be','#ab89ed','#edbb61'][i],235);
         const face=ui.image(n,'glass',0,0,2*r+4);
         face.getComponent(Sprite)!.color=color(['#bbffe3','#f7dcff','#fff3b7'][i]);
         ring(n,0,0,r-1,edges[i],3);
@@ -339,18 +397,20 @@ export class Board {
         // Keep the rim and glass in the same transform during squash and stretch.
         const glass=group(root,'Air');
         const selected=ring(glass,0,0,r+.65,'#ffffff',3.3);
-        const guide=ring(glass,0,0,r+.8,'#ffe453',3.5);
+        const guide=new HintMark(glass,r);
         ui.image(glass,'bubble',0,0,r*2.08);
         // tools/skin.cjs draws the 400-unit glass at (200,199), outer radius 191.5.
         const unit=r/191.5;
         const core=ui.image(glass,'glass',0,unit,400*unit);
-        alpha(core,.72);
+        alpha(core,.85);
         const picture=ui.image(root,key,0,1,r*1.46);
         const view:ItemView={root,glass,picture,selected,guide};
         if(isLocked(this.level,this.a.caught,key)) {
             picture.active=false;
             view.shell=ui.image(root,'shellClosed',0,1,r*1.70);
             view.lock=ui.image(root,'lock',r*.48,r*.46,r*.65);
+            if(this.level.doubleShells.includes(key) && !hasWave(this.level,this.a.caught))
+                view.secondLock=ui.image(root,'lock',-r*.48,r*.46,r*.65);
         }
         if(this.level.shells.indexOf(key)>=0) {
             view.glow=group(glass,'Released');
@@ -372,7 +432,7 @@ export class Board {
         if(this.a.teaching)return 'Собери маску\n'+(this.guideAge%5.6<2.8?'Перетащи стекло на оправу':'Или нажми на оба шарика по очереди');
         if(this.messageTime>0) return this.message;
         const {a,level,input}=this;
-        if(a.hint) return 'Соедините два золотых круга';
+        if(a.hint)return hintText(level,a);
         if(input.selected) return items[input.selected]+(ingredient(level,input.selected)?'':' · выберите группу');
         if(input.active?.dragging) return items[input.active.item!] || '';
         if(level.id===1) {
@@ -381,19 +441,31 @@ export class Board {
         if(level.id===3 && label(level.groups[0],a.caught)==='?') return level.tutorial;
         if(level.id===5 && !hasWave(level,a.caught)) return 'Заполните любой пузырь,\nчтобы открыть раковину';
         if(level.id===7 && !hasWave(level,a.caught)) return level.tutorial;
+        if(level.id>10 && !hasWave(level,a.caught) && !a.made.length) return level.tutorial;
         return '';
+    }
+    credit(state:State) {
+        this.state=state;
+        this.a=state.attempt!;
+        this.hintCount.string=String(state.hints);
+        this.notice('+1 подсказка! Нажмите «Подсказка»',3);
     }
     private hint() {
         if(this.busy || this.input.active || this.a.teaching) return;
         this.handOff();
         this.autoUntil=0;
-        if(this.a.hint) {this.hintPulse=1; this.messageTime=0; return;}
+        if(this.a.hint) {this.hintPulse=1; this.messageTime=0; this.input.reset(); return;}
         if(!this.state.hints) {
+            if(this.port.offerHint())return;
             const reward=nextReward(this.state);
             this.notice(reward ? 'Новая подсказка за прохождение\nуровня '+reward.id : 'Подсказки закончились',3);
             return;
         }
         const visible=this.field.bodies.filter(b=>!this.entering(b.key)).map(b=>b.key);
+        if(!proposedHint(this.level,this.a,visible,this.input.selected||undefined)){
+            this.notice('Дождитесь появления предметов',1.3);
+            return;
+        }
         this.port.save({type:'hint',visible,prefer:this.input.selected||undefined,positions:this.positions()},step=>{
             this.state=step.state; this.a=step.state.attempt!;
             this.hintCount.string=String(this.state.hints);
@@ -428,7 +500,8 @@ export class Board {
         if(type==='busy')return;
         if(type==='shell'){
             if(this.a.teaching)return;
-            this.notice('Соберите группу целиком,\nчтобы открыть раковину');
+            this.notice(body && this.level.doubleShells.includes(body.key) && !hasWave(this.level,this.a.caught)
+                ? 'Два замка · соберите две группы' : 'Соберите группу целиком,\nчтобы открыть раковину');
             return;
         }
         this.messageTime=0;
@@ -473,7 +546,7 @@ export class Board {
                 this.items.delete(item);
                 this.field.bodies.splice(this.field.bodies.indexOf(source),1);
                 fx.view.selected.active=fx.view.guide.active=false;
-                if(effect.refill)this.refresh(true);
+                if(effect.refill)this.refresh(effect.refill);
             }else this.animation=fx;
             if(wrong) {
                 this.port.sfx(2,.38); this.port.haptic(.055);
@@ -503,6 +576,7 @@ export class Board {
         const {a,animation:fx,field,input}=this;
         const hintAlpha=this.hintPulse>0?1:.85+.15*Math.sin(this.age*4.4);
         const text=this.helpText();
+        this.hintBand.active=!!a.hint && this.messageTime<=0;
         if(this.lastText!==text) {this.instruction.string=text; this.lastText=text;}
         this.instruction.node.active=!!text && !this.demo;
         field.box.goals.forEach((p,i)=>{
@@ -512,7 +586,7 @@ export class Board {
             target.hover.active=input.hover===i;
             target.guide.active=a.hint?.to===i || (!!this.demo && i===0);
             target.bad.active=fx?.to===i && fx.step.effect.kind==='error';
-            if(target.guide.active)alpha(target.guide,hintAlpha);
+            if(target.guide.active)alpha(target.guide.node,hintAlpha);
             if(target.hover.active)scale(target.face,1.048);
         });
         for(const b of field.bodies) {
@@ -524,8 +598,8 @@ export class Board {
             at(view.root,p.x,p.y);
             scale(view.root,selected?1.085:1);
             view.selected.active=selected;
-            view.guide.active=a.hint?.item===b.key || (!!this.demo && b.key==='bucket');
-            if(view.guide.active)alpha(view.guide,hintAlpha);
+            view.guide.active=a.hint?.item===b.key || a.hint?.other===b.key || (!!this.demo && b.key==='bucket');
+            if(view.guide.active)alpha(view.guide.node,hintAlpha);
             if(view.glow?.active)alpha(view.glow,.77+.23*Math.sin(this.age*4));
             if(view.marker)view.marker.active=view.picture.active;
             const over=input.active?.dragging && input.active.item!==b.key && field.itemAt(input.active.point)===b;
@@ -646,6 +720,12 @@ export class Board {
                 const f=clamp((t-fx.waveAt)/.74,0,1);
                 scale(target.face,ease(f*3.5));
                 this.wave(p,f);
+                if(effect.firstPop && f>.18) {
+                    for(const id of this.level.doubleShells) {
+                        const lock=this.items.get(id)?.secondLock;
+                        if(lock)lock.active=false;
+                    }
+                }
                 if(effect.released?.length) {
                     for(const key of effect.released) {
                         const bubble=this.items.get(key);
@@ -653,6 +733,7 @@ export class Board {
                         if(f>.18) {
                             bubble.shell!.getComponent(Sprite)!.spriteFrame=this.ui.art.shellOpen;
                             bubble.lock!.active=false;
+                            if(bubble.secondLock)bubble.secondLock.active=false;
                             scale(bubble.shell!,1+.12*Math.sin(f*6));
                         }
                         if(f>.39 && !bubble.picture.active) {
@@ -669,7 +750,9 @@ export class Board {
                     if(!fx.released && f>.39){
                         fx.released=true;
                         this.port.sfx(1,.52);
-                        this.notice(effect.released.length>1?'Обе раковины открыты!':'Раковина открыта!',1.95);
+                        const more=effect.firstPop && this.level.doubleShells.length;
+                        this.notice(more?'Вторая группа снимет второй замок':
+                            effect.released.length>1?'Раковины открыты!':'Раковина открыта!',1.95);
                     }
                 }
             }
@@ -677,7 +760,7 @@ export class Board {
         if(t>=fx.end) {
             if(this.animation===fx)this.animation=null;
             at(target.face,0,0);scale(target.face,1);
-            if(effect.refill && effect.kind!=='pop')this.refresh(true);
+            if(effect.refill && effect.kind!=='pop')this.refresh(effect.refill);
             if(fx.step.state.result)this.port.finish();
         }
     }

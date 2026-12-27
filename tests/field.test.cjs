@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Field, Input, WIDTH, distance } = require('../.work/test/core/Field');
 const { ocean, moves, canPick, owner, done } = require('../.work/test/core/Ocean');
+const {newProfile, reduce, boardKeys, proposedHint} = require('../.work/test/core/Rules');
 function attempt(l, id=1) { return {made:[],misses:{},threshold:4,id, level:l.id, errors:0, caught:[], positions:{}, hint:null}; }
 function check(field,a) {
     for(const b of field.bodies) {
@@ -44,7 +45,7 @@ test('all boards stay tappable after waves, dense saves, resize, 60 and 15 Hz si
     }
     t.diagnostic(sampled+' simulated frames');
 });
-test('all 83 moves work with both gestures, including a release at the edge',()=>{
+test('all placements and merges work with both gestures, including a release at the edge',()=>{
     for(const drag of [true,false]) for(const l of ocean) {
         const a=attempt(l,3);
         while(a.caught.length<moves(l).length) {
@@ -80,6 +81,44 @@ test('all 83 moves work with both gestures, including a release at the edge',()=
             a.caught.push(b.key);
         }
     }
+});
+test('merges preserve neighboring positions and all batches fit after sync and reload',t=>{
+    let refills=0, merges=0;
+    for(const threshold of [3,4,5]) for(const height of [625,955]) {
+        let state=newProfile();
+        for(const level of ocean){
+            state=reduce(state,{type:'start',level:level.id,threshold}).state;
+            const field=new Field(level,state.attempt,height);
+            while(state.attempt){
+                const a=state.attempt;
+                const live=boardKeys(level,a);
+                assert.deepEqual(new Set(field.bodies.map(b=>b.key)),new Set(live));
+                const pair=proposedHint(level,a,live);
+                const old=new Map(field.bodies.map(b=>[b.key,{x:b.x,y:b.y}]));
+                const step=reduce(state,{type:'match',pair,positions:field.positions()});
+                state=step.state;
+                if(!state.attempt)break;
+                if(step.effect.kind==='merge' || step.effect.refill){
+                    field.sync(state.attempt);
+                    check(field,state.attempt);
+                    if(step.effect.refill) {
+                        refills++;
+                        check(new Field(level,state.attempt,height),state.attempt);
+                    } else {
+                        merges++;
+                        for(const b of field.bodies) {
+                            const source=b.key===step.effect.resultItem?pair.other:b.key;
+                            assert.ok(distance(b.home,old.get(source))<2,'unexpected jump on '+level.id);
+                        }
+                    }
+                }else field.bodies.splice(field.bodies.findIndex(b=>b.key===pair.item),1);
+                if(step.effect.kind==='pop')field.shock(field.box.goals[pair.to]);
+                for(let frame=0;frame<24;frame++)field.advance(1/60,null);
+                check(field,state.attempt);
+            }
+        }
+    }
+    t.diagnostic(merges+' stable merges, '+refills+' refills and reloads');
 });
 test('second finger, cancellation, miss, deselection and shell cannot submit a pair',()=>{
     const l=ocean[4],a=attempt(l),f=new Field(l,a,795),input=new Input(f);

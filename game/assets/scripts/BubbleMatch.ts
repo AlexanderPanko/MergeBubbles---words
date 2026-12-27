@@ -1,18 +1,21 @@
 import {
     _decorator, AudioClip, AudioSource, Component, EventKeyboard, EventMouse, EventTouch, Font, game, Game, input,
-    Input as CocosInput, KeyCode, native, Node, Sprite, SpriteFrame, sys, UITransform, Vec3, view,
+    Input as CocosInput, KeyCode, native, Node, SpriteFrame, sys, UITransform, Vec3, view,
 } from 'cc';
 import { clamp, WIDTH } from './core/Field';
 import { ocean } from './core/Ocean';
-import { Action, Point, reduce, Step } from './core/Rules';
+import { Action, betweenLevels, Point, reduce, Step } from './core/Rules';
 import { Journal, SaveGame } from './core/Storage';
 import { Board, BoardPort } from './view/Board';
 import { Command, Modal, Page, Screens, Viewport } from './view/Screens';
-import { alpha, at, Button, clear, group, ink, pill, scale, UI, white } from './view/UI';
+import { Scenery } from './view/Scenery';
+import { Button, clear, group, ink, pill, scale, UI, white } from './view/UI';
 
 const { ccclass, property } = _decorator;
 type Pending = { step:Step; after:(step:Step)=>void; owner:Board|null };
-type NativeWindow = typeof globalThis & { oceanBack?: ()=>void };
+type NativeWindow = typeof globalThis & { oceanBack?: ()=>void; oceanAd?: (id:number,status:number)=>void };
+const activity='com/cocos/game/AppActivity';
+let requestId=0;
 
 @ccclass('BubbleMatch')
 export class BubbleMatch extends Component implements BoardPort {
@@ -23,6 +26,7 @@ export class BubbleMatch extends Component implements BoardPort {
     private saves!:SaveGame;
     private ui!:UI;
     private page:Page='home';
+    private mapFocus=1;
     private dialogs:Modal[]=[];
     private pending:Pending|null=null;
     private requested=0;
@@ -35,17 +39,21 @@ export class BubbleMatch extends Component implements BoardPort {
     private box!:Viewport;
     private canvasSize='';
     private baseButtons:Button[]=[];
-    private pressed:{id:number;button:Button|null;y:number;drag:boolean;time:number;velocity:number}|null=null;
+    private pressed:{id:number;button:Button|null;x:number;y:number;drag:'x'|'y'|null;time:number;velocity:number}|null=null;
     private audio:AudioSource[]=[];
     private toast:Node|null=null;
     private toastAge=0;
     private sceneAge=0;
-    private ambient:Node[]=[];
-    private fish:Node[]=[];
+    private scenery?:Scenery;
+    private waterTime=0;
     private hidden=false;
     private enabledAt=0;
+    private adBusy=false;
+    private ads=false;
 
     start() {
+        if(sys.isNative && sys.os===sys.OS.ANDROID)
+            this.ads=!!native.reflection.callStaticMethod(activity,'adsEnabled','()Z');
         this.saves=new SaveGame(sys.localStorage);
         this.log=new Journal(sys.localStorage);
         this.ui=new UI(this.frames,this.fonts);
@@ -60,6 +68,7 @@ export class BubbleMatch extends Component implements BoardPort {
         }
         if(this.saves.state.result)this.page='result';
         this.resize();
+        if(this.ads)this.collectReward();
         if(this.saves.warning)this.notify(this.saves.warning);
         input.on(CocosInput.EventType.TOUCH_START,this.onDown,this);
         input.on(CocosInput.EventType.TOUCH_MOVE,this.onMove,this);
@@ -84,6 +93,7 @@ export class BubbleMatch extends Component implements BoardPort {
         game.off(Game.EVENT_HIDE,this.onHide,this);
         game.off(Game.EVENT_SHOW,this.onShow,this);
         delete (globalThis as NativeWindow).oceanBack;
+        delete (globalThis as NativeWindow).oceanAd;
         if(this.ui)this.ui.destroy();
     }
     private resize() {
@@ -109,47 +119,22 @@ export class BubbleMatch extends Component implements BoardPort {
     private background() {
         clear(this.surface);
         const {box,ui,surface}=this;
-        const id=this.saves.state.attempt?.level||this.saves.state.result?.level||1;
-        const key=this.page==='map'?'map':this.page==='summary'?'deep':this.page==='home'?'shore':ocean[id-1].place;
-        const frame=ui.art[key],r=frame.rect;
-        const w=Math.min(box.width,Math.max(WIDTH*1.1,box.height*r.width/r.height));
-        this.ambient=[];this.fish=[];
-        if(box.width>w || this.page==='map') {
-            const k=Math.max(box.width/r.width,box.height/r.height);
-            ui.image(surface,key,box.cx,box.cy,r.width*k,r.height*k,'#467ca2');
+        this.scenery=undefined;
+        this.waterTime=0;
+        const s=this.saves.state;
+        const id=this.page==='map' ? this.mapFocus : this.page==='summary' ? ocean.length :
+            this.page==='home' ? 1 : s.attempt?.level || s.result?.level || 1;
+        const place=ocean[id-1].place;
+        if(this.page==='map'){
+            // Extend the current painting into the side margins on wide displays.
+            if(box.width>WIDTH){
+                const r=ui.art[place.art].rect;
+                const k=Math.max(box.width/r.width,box.height/r.height);
+                ui.image(surface,place.art,box.cx,box.cy,r.width*k,r.height*k,'#426183');
+            }
+            return;
         }
-        if(this.page==='map')return;
-        // Preserve the surface and seabed. Only the open water changes height.
-        const k=w/r.width;
-        frame.insetTop=Math.round(r.height*.16);
-        frame.insetBottom=Math.round(r.height*.34);
-        const sea=ui.image(surface,key,box.cx,box.cy,r.width,box.height/k);
-        sea.getComponent(Sprite)!.type=Sprite.Type.SLICED;
-        scale(sea,k);
-        for(let i=0;i<22;i++) {
-            const d=4+((i*37)%13);
-            const n=ui.image(surface,'bubble',0,0,d);
-            alpha(n,.19+(i%5)*.045);
-            this.ambient.push(n);
-        }
-        for(let i=0;i<3;i++) {
-            const n=ui.image(surface,'fish',0,0,i===0?36:24, i===0?36:24,'#209bbc');
-            alpha(n,.24);
-            this.fish.push(n);
-        }
-        this.sea();
-    }
-    private sea() {
-        const {box,sceneAge:t}=this;
-        for(let i=0;i<this.ambient.length;i++) {
-            const y=box.cy+box.height/2+20-((i*151.23+t*(12+i%7*3))%(box.height+42));
-            const offset=((i*43.73)%91)+8*Math.sin(t*.7+i);
-            at(this.ambient[i],i%2===0 ? offset : WIDTH-offset,y);
-        }
-        for(let i=0;i<this.fish.length;i++) {
-            const x=440-(t*15+67)%(WIDTH+200)+i*31;
-            at(this.fish[i],x,box.h*.384+Math.sin(t*1.1+i)*7+(i===1?-12:i===2?10:0));
-        }
+        this.scenery=new Scenery(ui,surface,box,place,0,this.page==='play'?id:0);
     }
 
     private build() {
@@ -161,9 +146,12 @@ export class BubbleMatch extends Component implements BoardPort {
         const {state:s}=this.saves;
         if(this.page==='play') {
             this.board=new Board(this.ui,this.layer,this.box,s,this);
+            if(this.ads && (s.wins??s.best.filter(Boolean).length)%2===1)
+                native.reflection.callStaticMethod(activity,'prepareBreak','()V');
         } else {
             this.nav=new Screens(this.ui,this.layer,this.box,s,this.go);
-            this.nav[this.page]();
+            if(this.page==='map')this.nav.map(this.mapFocus);
+            else this.nav[this.page]();
         }
         this.baseButtons=this.ui.buttons.slice();
         this.modal();
@@ -216,20 +204,72 @@ export class BubbleMatch extends Component implements BoardPort {
         this.startLevel(id);
     }
     private startLevel(id:number) {
+        if(this.ads && betweenLevels(this.saves.state)){
+            this.showAd(false,()=>this.enterLevel(id));
+        }else this.enterLevel(id);
+    }
+    private enterLevel(id:number){
         this.save({type:'start',level:id,threshold:3+Math.floor(Math.random()*3)},step=>{
             this.log.record('start',id,step.state.attempt!.id);
             this.navigate('play');
         });
     }
 
-    private go=(cmd:Command,id?:number)=>{
+    offerHint(){
+        if(!this.ads)return false;
+        if(this.collectReward())return true;
+        this.show('adOffer');
+        return true;
+    }
+    private collectReward(){
+        const receipt=native.reflection.callStaticMethod(activity,'pendingReward','()Ljava/lang/String;') as string;
+        if(!receipt || this.pending)return false;
+        const ack=()=>native.reflection.callStaticMethod(activity,'ackReward','(Ljava/lang/String;)V',receipt);
         const s=this.saves.state;
+        if(s.lastReward===receipt || !s.attempt || s.hints || s.attempt.hint){ack();return false;}
+        this.save({type:'creditHint',receipt},step=>{
+            ack();
+            if(this.board)this.board.credit(step.state);
+            else this.notify('Получена подсказка за рекламу');
+        });
+        return true;
+    }
+    private showAd(reward:boolean,done:(status:number)=>void){
+        if(this.adBusy)return;
+        this.adBusy=true;
+        this.dropGesture();this.stopSounds();
+        const id=++requestId,bridge=globalThis as NativeWindow;
+        bridge.oceanAd=(token,status)=>{
+            if(id!==token || !this.adBusy)return;
+            delete bridge.oceanAd;
+            this.adBusy=false;
+            this.enabledAt=this.sceneAge+.2;
+            done(status);
+        };
+        try {native.reflection.callStaticMethod(activity,'showAd','(IZ)V',id,reward);}
+        catch {bridge.oceanAd?.(id,-1);}
+    }
+    private go=(cmd:Command,id?:number)=>{
+        if(this.adBusy)return;
+        const s=this.saves.state;
+        if(cmd==='map')this.mapFocus=id || s.attempt?.level || s.open;
         switch(cmd) {
             case 'home':case 'map':case 'summary':case 'play':case 'result':
                 if(s.result && cmd!=='result')this.save({type:'dismiss'},()=>this.navigate(cmd));
                 else this.navigate(cmd);
                 break;
             case 'start':this.begin(id!);break;
+            case 'hint':{
+                const attempt=s.attempt;
+                if(!attempt || this.dialogs[this.dialogs.length-1]!=='adOffer')return;
+                this.checkpoint();
+                if(this.pending)return;
+                this.showAd(true,status=>{
+                    this.close();
+                    if(!this.collectReward())this.notify(status<0?'Реклама пока недоступна':'Просмотр не завершён');
+                });
+                break;
+            }
             case 'next':
                 if(!s.result)return;
                 this.log.record('next',s.result.level,s.result.id);
@@ -328,7 +368,7 @@ export class BubbleMatch extends Component implements BoardPort {
     private onShow() {this.hidden=false;}
     private onKey(e:EventKeyboard) {
         if(e.keyCode===KeyCode.ESCAPE && !sys.isNative)this.go('back');
-        if(!sys.isBrowser && e.keyCode===KeyCode.KEY_R)this.resetProgress();
+        if(!this.adBusy && !sys.isBrowser && e.keyCode===KeyCode.KEY_R)this.resetProgress();
     }
     private onBrowserReset=(e:KeyboardEvent)=>{
         if(e.code==='KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
@@ -361,12 +401,12 @@ export class BubbleMatch extends Component implements BoardPort {
         }
     }
     private onDown(e:EventTouch) {
-        if(this.hidden || this.pressed || this.sceneAge<this.enabledAt)return;
+        if(this.adBusy || this.hidden || this.pressed || this.sceneAge<this.enabledAt)return;
         const id=e.getID() ?? 0,p=this.pointer(e),button=this.ui.find(p);
         if(this.board?.busy && !this.dialogs.length && button?.node.name!=='Pause')return;
         if(this.canScroll)this.nav!.stopScroll();
         const covered=this.canScroll && (p.y<73 || p.y>this.box.h-73) && button?.node.name.startsWith('Level-');
-        this.pressed={id,button:covered?null:button,y:p.y,drag:false,time:Date.now(),velocity:0};
+        this.pressed={id,button:covered?null:button,x:p.x,y:p.y,drag:null,time:Date.now(),velocity:0};
         if(covered)return;
         if(button)scale(button.node,.95);
         else if(!this.dialogs.length)this.board?.down(id,p);
@@ -374,10 +414,17 @@ export class BubbleMatch extends Component implements BoardPort {
     private onMove(e:EventTouch) {
         if(!this.pressed || this.pressed.id!==(e.getID() ?? 0))return;
         const b=this.pressed.button,p=this.pointer(e);
-        if(this.canScroll && (this.pressed.drag || Math.abs(p.y-this.pressed.y)>7)){
-            if(b)scale(b.node,1);
-            this.pressed.button=null;
-            this.pressed.drag=true;
+        if(this.page==='map' && !this.dialogs.length && !this.pressed.drag){
+            const dx=Math.abs(p.x-this.pressed.x),dy=Math.abs(p.y-this.pressed.y);
+            if(dx>12 && dx>dy)this.pressed.drag='x';
+            else if(this.canScroll && dy>7)this.pressed.drag='y';
+            if(this.pressed.drag){
+                if(b)scale(b.node,1);
+                this.pressed.button=null;
+            }
+        }
+        if(this.pressed.drag==='x')return;
+        if(this.canScroll && this.pressed.drag==='y'){
             const dy=this.pressed.y-p.y;
             if(!dy)return;
             const now=Date.now(),ms=Math.max(12,now-this.pressed.time);
@@ -395,12 +442,16 @@ export class BubbleMatch extends Component implements BoardPort {
     private onCancel(e:EventTouch) {this.release(e,true);}
     private release(e:EventTouch,cancel:boolean) {
         if(!this.pressed || this.pressed.id!==(e.getID() ?? 0))return;
-        if(!cancel && this.canScroll)this.onMove(e);
-        const {id,button,drag,time,velocity}=this.pressed,p=this.pointer(e);
-        if(drag && !cancel && this.canScroll && Date.now()-time<100 && Math.abs(velocity)>70){
+        if(!cancel && this.page==='map')this.onMove(e);
+        const {id,button,drag,time,velocity,x}=this.pressed,p=this.pointer(e);
+        if(drag==='y' && !cancel && this.canScroll && Date.now()-time<100 && Math.abs(velocity)>70){
             this.nav!.glide(velocity);
         }
         this.pressed=null;
+        if(drag==='x' && !cancel && Math.abs(p.x-x)>42){
+            this.nav?.turnPage(p.x<x?1:-1);
+            return;
+        }
         if(button) {
             scale(button.node,1);
             if(!cancel && this.ui.contains(button,p)){
@@ -415,7 +466,8 @@ export class BubbleMatch extends Component implements BoardPort {
         if(size.width+'-'+size.height!==this.canvasSize)this.resize();
         this.sceneAge+=Math.min(.1,dt);
         if(!this.dialogs.length){
-            this.sea();
+            this.waterTime+=Math.min(.1,dt);
+            this.scenery?.render(this.waterTime);
             this.nav?.update(Math.min(.08,dt));this.board?.update(dt);
         }
         if(this.toast && (this.toastAge-=dt)<0)this.hideToast();

@@ -121,7 +121,7 @@ def route(page,interrupt):
                 time.sleep(2.5 if spec['pop'] or level>=9 else 1.1)
             if spec['firstWave'] and level>=5:screenshot('wave-%02d'%level)
         assert s['best'][level-1]>=s['result']['stars']
-        assert s['open']>=min(10,level+1)
+        assert s['open']>=min(len(s['best']),level+1)
         if interrupt:
             assert s['result']['stars']==(2 if level==1 else 3)
             assert s['hints']==4+level//3
@@ -135,10 +135,10 @@ def route(page,interrupt):
         assert t is not None
         s=t
         time.sleep(1.2)
-        assert (s['attempt'] and s['attempt']['level']==level+1) if level<10 else not s['attempt']
+        assert (s['attempt'] and s['attempt']['level']==level+1) if level<len(s['best']) else not s['attempt']
     screenshot('summary')
     assert all(s['best'])
-    assert sorted(s['rewards'])==[3,6,9]
+    assert sorted(s['rewards'])==list(range(3,len(s['best'])+1,3))
     (OUT/'profile.json').write_text(json.dumps(s,indent=2))
     print('ANDROID ROUTE OK',s['best'],s['hints'],s['rev'],flush=True)
 

@@ -1,5 +1,6 @@
 """Assemble a local Cocos Android test APK using only JDK and Android SDK command-line tools."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,7 +13,7 @@ APP = ROOT / 'android'
 OUT = ROOT / '.work' / 'apk'
 DATA = ROOT / 'game' / 'build' / 'android' / 'data'
 KEY = ROOT / '.work' / 'ocean-test.keystore'
-VERSION = '0.2.4'
+VERSION = json.loads((ROOT/'package.json').read_text(encoding='utf-8'))['version']
 
 def call(*args, **kw):
     # On Windows aapt2 accepts Unicode working directories but fails to open
@@ -48,6 +49,7 @@ def main():
     parser.add_argument('--engine', type=Path, default='C:/ProgramData/cocos/editors/Creator/3.8.8/resources/resources/3d/engine')
     parser.add_argument('--abi', choices=['x86_64', 'arm64-v8a', 'all'], default='all')
     parser.add_argument('--prepare', action='store_true', help='Compile Java only')
+    parser.add_argument('--unsigned', action='store_true', help='Stop after zipalign for external signing')
     parser.add_argument('--reuse-java', action='store_true', help='Repackage data when Android resources and Java are unchanged')
     parser.add_argument('--diagnostic', action='store_true', help='Debuggable emulator APK with app-private test data access')
     a = parser.parse_args()
@@ -81,6 +83,8 @@ def main():
         for lic in (ROOT / 'licenses').glob('*.txt'):
             z.write(lic, 'assets/licenses/' + lic.name)
     call(tools/'zipalign.exe', '-f', '-P', '16', '4', archive, OUT/'aligned.apk')
+    if a.unsigned:
+        return
     if not KEY.exists():
         call(java/'keytool.exe','-genkeypair','-keystore',KEY,'-alias','androiddebugkey',
              '-keyalg','RSA','-keysize','2048','-validity','3650','-dname','CN=Ocean Finds Local Test',

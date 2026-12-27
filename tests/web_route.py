@@ -47,7 +47,7 @@ class Route:
         pair=next((r['parts'] for r in recipes if all(i in present for i in r['parts'])),None)
         if not pair and not any(b['to']>=0 for b in opts):
             # Only ingredients waiting for the first wave to open their partners remain.
-            self.idle('g.board.level.shells.some(key=>g.board.items.get(key)?.picture.active)')
+            self.idle('!g.board.celebrations.length && !g.board.rising')
             opts=self.js("""g.board.field.bodies.filter(b=>g.board.items.get(b.key).picture.active).map(
                 ({key,x,y})=>({key,x,y,to:g.board.level.groups.findIndex(c=>c.members.includes(key))}))""")
             present={b['key']:b for b in opts}
@@ -109,8 +109,16 @@ def route(p,mode):
     r.btn('Pause');r.btn('Replay');r.btn('Confirm')
     assert not r.state()['attempt']['hint']
     n=0
-    for level in range(1,11):
+    count=len(r.state()['best'])
+    assert count==100
+    opened=0
+    for level in range(1,count+1):
         assert r.state()['attempt']['level']==level
+        if level>10 and level%10==1:
+            r.btn('Pause');r.btn('Map')
+            assert r.js('g.nav.first')==level-1
+            r.shot('leg-%02d'%(level//10+1))
+            r.btn('Continue')
         if level==2:
             r.shot('beach')
             r.next('tap');n+=1
@@ -128,33 +136,36 @@ def route(p,mode):
             action=mode if mode!='both' else ('drag' if n%2==0 else 'tap')
             save=r.next(action)
             n+=1
-            if level==1 and save['attempt'] and len(save['attempt']['caught'])==4:
-                # The fourth move into another group must land during the first wave.
-                assert r.js('g.board.celebrations.length===1')
-            if save['attempt'] and len(save['attempt']['caught'])==3 and level in (1,5,7,9,10):
+            if level==1 and save['attempt'] and len(save['attempt']['caught'])==3:
+                # Check immediately, before a slow screenshot can outlast the first wave.
+                assert r.js('g.board.celebrations.length===1 && !g.board.busy')
+            if save['attempt'] and len(save['attempt']['caught'])==3 and level in (5,7,9,10,41,61,100):
                 r.shot('wave-%02d'%level)
         r.idle("g.page==='result'")
         r.p.wait_for_timeout(650)
-        if level in (1,3,6,9,10):r.shot('win-%02d'%level)
+        if level in (1,3,6,9,10) or level%10==0:r.shot('win-%02d'%level)
         s=r.state()
         assert s['result']['stars']==3
         assert s['hints']==4+level//3
-        assert s['open']==min(10,level+1)
-        assert s['best']==[3]*level+[0]*(10-level)
+        assert s['open']==min(count,level+1)
+        assert s['best']==[3]*level+[0]*(count-level)
+        events=r.js("JSON.parse(localStorage.getItem('finds.local.events'))")
+        assert events[-1][1:3]==['finish',level]
+        opened+=sum(1 for e in events if e[1]=='openShell' and e[2]==level)
         print('LEVEL',level,'completed',n,'moves',s['hints'],'hints',flush=True)
         if level==6:
             p.reload(wait_until='domcontentloaded'); r.wait_ready()
             assert r.js('g.page')=='result' and r.state()==s
         r.btn('Next')
-    assert n==92
+    assert n==1326
     assert r.js('g.page')=='summary'
     r.shot('summary')
     r.btn('Map');r.shot('complete-map')
     r.btn('Back');r.btn('Start');r.shot('return-summary')
     assert r.js('g.page')=='summary'
     event_log=r.js("JSON.parse(localStorage.getItem('finds.local.events'))")
-    assert len([e for e in event_log if e[1]=='finish'])==10
-    assert len([e for e in event_log if e[1]=='openShell'])==6
+    assert len(event_log)==300 and event_log[-1][1:3]==['next',count]
+    assert opened==149
     assert r.js("Array.from(document.fonts).filter(f=>f.family.includes('Nunito') && f.status==='loaded').length")>=2
     assert not r.errors,r.errors
     print('ROUTE OK',len(event_log),'events,',n,'moves',flush=True)

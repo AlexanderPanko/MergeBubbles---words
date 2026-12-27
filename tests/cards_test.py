@@ -9,25 +9,28 @@ with sync_playwright() as pw:
     p.context.set_offline(True)
     p.goto((ROOT/'docs/cards.html').as_uri())
     p.wait_for_function('document.fonts.status==="loaded"')
-    seen=set()
-    for i in range(44):
+    count=len(list((ROOT/'art/items').glob('*.png')))
+    assert count==115
+    # Each half of the same map has the same Russian label. Check the image itself.
+    assert p.evaluate('new Set(cards.map(pair=>pair[1])).size')==count
+    for i in range(count):
         p.wait_for_function('document.getElementById("picture").naturalWidth===245')
         assert p.locator('#label').is_hidden()
-        assert p.locator('#counter').inner_text()==f'{i+1} / 44'
+        assert p.locator('#counter').inner_text()==f'{i+1} / {count}'
         if i==0:p.screenshot(path=OUT/'first-card.png')
         p.locator('#show').tap()
         label=p.locator('#label').inner_text()
-        assert label and label not in seen,label
-        seen.add(label)
+        assert label and label==p.evaluate('i=>cards[i][0]',i),label
         if i==0:p.screenshot(path=OUT/'answer.png')
         if i==4:p.locator('#skip').tap()
         elif i%9==0:p.locator('#unknown').tap()
         else:p.locator('#known').tap()
-    assert p.locator('#total').inner_text()=='Узнали 38 из 43'
-    assert len(p.locator('#unseen img').all())==5
+    unknown=len(range(0,count,9))
+    assert p.locator('#total').inner_text()==f'Узнали {count-unknown-1} из {count-1}'
+    assert len(p.locator('#unseen img').all())==unknown
     p.screenshot(path=OUT/'results.png')
     p.locator('#again').tap()
-    assert p.locator('#counter').inner_text()=='1 / 44'
+    assert p.locator('#counter').inner_text()==f'1 / {count}'
     assert not errors,errors
-    print('44 distinct images and names, skip, summary and replay OK')
+    print(count,'distinct images, labels, skip, summary and replay OK')
     browser.close()

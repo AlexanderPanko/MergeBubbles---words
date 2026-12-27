@@ -2,7 +2,7 @@ import {
     Color, Font, Graphics, Label, Layers, Node, Rect, Size, Sprite, SpriteFrame, UITransform, UIOpacity,
 } from 'cc';
 import { controls } from '../Controls';
-import { CELL, COLUMNS, sheet } from '../Sprites';
+import { CELL, COLUMNS, sheet, voyageSheet } from '../Sprites';
 import { frameNames } from '../FrameNames';
 import { Point } from '../core/Rules';
 
@@ -84,10 +84,12 @@ export class UI {
 
     constructor(frames:SpriteFrame[], readonly fonts:Font[]) {
         frameNames.forEach((name, i)=>this.art[name]=frames[i]);
-        sheet.forEach((name, i)=>{
-            const f=crop(this.art.atlas,(i%COLUMNS)*CELL,Math.floor(i/COLUMNS)*CELL,CELL,CELL);
+        const loadSheet = (atlas:SpriteFrame, names:string[]) => names.forEach((name, i)=>{
+            const f=crop(atlas,(i%COLUMNS)*CELL,Math.floor(i/COLUMNS)*CELL,CELL,CELL);
             this.parts.push(f);this.art[name]=f;
         });
+        loadSheet(this.art.atlas,sheet);
+        loadSheet(this.art.voyages,voyageSheet);
         for (const name of Object.keys(controls)) {
             const [x,y,w,h]=controls[name];
             const f=crop(this.art.controls,x,y,w,h);

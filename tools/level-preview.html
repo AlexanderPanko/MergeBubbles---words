@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Океан · Проверка уровней</title>
+<style>
+@font-face {font-family:Nunito;src:url(data:font/ttf;base64,%%FONT%%) format('truetype');font-weight:800}
+*{box-sizing:border-box}
+:root{font:800 16px Nunito,system-ui,sans-serif;color:#092f53;background:#e8f7fb;--teal:#017e89;--blue:#074674;--muted:#4b6c82;--gold:#ffcc47}
+body{margin:0;background:radial-gradient(ellipse at 5% 90%,#8fe6dc55,transparent 58%),radial-gradient(ellipse at 85% 0%,#fff,transparent 57%);min-height:100vh}
+main{max-width:1070px;margin:auto;display:grid;grid-template-columns:minmax(0, .93fr) minmax(410px, 1fr);align-items:center;gap:clamp(28px,5vw,76px);padding:26px 36px;min-height:100vh;min-height:100dvh}
+button,summary{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button{border:0;border-radius:12px;background:#fff;box-shadow:0 2px 0 #092f5317;transition:background .12s,transform .12s}
+button:focus-visible,summary:focus-visible{outline:3px solid #009aaa;outline-offset:3px}
+button:disabled{opacity:.42;cursor:default}
+button:active:not(:disabled){transform:translateY(2px)}
+@media(hover:hover){button:hover:not(:disabled){background:#cdf6f4}}
+.game{position:sticky;top:26px;justify-self:end;align-self:start;width:min(100%,46dvh,445px);height:min(926px,calc(100dvh - 52px));min-height:540px;overflow:hidden;border-radius:30px;background:#073761;box-shadow:0 26px 68px #14547535,0 5px 15px #05315e22,0 0 0 5px white}
+iframe{display:block;width:100%;height:100%;border:0}
+#notice{display:grid;place-items:center;position:absolute;inset:0;color:white;background:#073761;text-align:center;padding:30px;pointer-events:none}
+#notice[hidden]{display:none}
+.brand,.heading,.row,.foot,summary{display:flex;align-items:center}
+.brand{gap:10px;color:var(--teal);font-size:13px;letter-spacing:.085em;text-transform:uppercase}
+.brand img{width:37px;height:37px;object-fit:contain;transform:rotate(-13deg)}
+.heading{justify-content:space-between;margin:18px 0 6px}
+.row{gap:8px}
+.row button,.square{width:38px;height:38px;display:inline-grid;place-items:center}
+.row svg,.square svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.level{font-size:16px;color:var(--muted)}
+h1{font-size:clamp(26px,3vw,34px);line-height:1.16;letter-spacing:-.03em;margin:0 0 18px;min-height:1.2em}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);background:#d6edf4;border-radius:17px;padding:12px 0;margin-bottom:24px}
+.stats div{text-align:center;font-size:12px;color:var(--muted)}
+.stats div+div{border-left:1px solid #bedde8}
+.stats b{font-size:23px;display:block;font-weight:800;color:#0b4168;line-height:1.24}
+nav{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(4px,.55vw,8px)}
+nav button{font-size:15px;min-width:0;height:clamp(30px,4.2dvh,40px);padding:0;border-radius:10px}
+nav button[data-intro]{background:#e2eff5;color:#406987}
+nav button[aria-current="true"],nav button[aria-current="true"]:hover{background:var(--gold);color:#542b00;box-shadow:0 2px 0 #e29413}
+.section{display:flex;align-items:baseline;justify-content:space-between;font-size:17px;margin:0 0 11px}
+.section small{font-size:13px;color:var(--muted)}
+details{margin-top:20px;border-top:1px solid #c0dfe8;border-bottom:1px solid #c0dfe8}
+details+details{margin-top:0;border-top:0}
+#balance{border-spacing:4px 6px;width:100%;margin-bottom:10px;font-size:14px;text-align:center;table-layout:fixed;font-variant-numeric:tabular-nums}
+#balance th{font-weight:800;font-size:13px;color:var(--muted)}
+#balance th:first-child{width:21%}
+#balance button{display:block;width:100%;padding:6px 0;font-size:14px}
+#balance button[aria-current="true"]{background:var(--gold);color:#542b00}
+#balance td{border-radius:8px;background:linear-gradient(to right,var(--fill) var(--progress),#fff8 var(--progress))}
+#balance td:nth-child(2){--fill:#b8dfed}
+#balance td:nth-child(3){--fill:#9ee6d7}
+#balance td:nth-child(4){--fill:#ffe4a8}
+#progression p{font-size:13px;line-height:1.45;color:var(--muted);margin:0 0 8px}
+summary{list-style:none;padding:13px 0;justify-content:space-between;color:var(--blue)}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font-size:22px;line-height:1}
+details[open] summary:after{content:'−'}
+#extra,#recipes,.foot{font-size:14px;line-height:1.5;color:var(--muted)}
+#extra{padding-bottom:10px}
+#recipes{padding:0;margin:0 0 12px;list-style:none}
+#recipes li{padding:4px 0}
+#recipes strong{color:var(--blue);font-weight:800}
+.foot{gap:10px;margin-top:16px;font-size:13px}
+.foot:before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:#15b8a1}
+#mobile,#close{display:none}
+@media(max-height:700px) and (min-width:821px){
+ main{padding-block:14px}
+ .game{height:calc(100dvh - 28px);width:min(100%,54dvh);min-width:300px;position:sticky;align-self:start;top:14px}
+ .brand img{height:26px;width:26px}
+ .heading{margin:5px 0}
+ h1{margin-bottom:10px;font-size:26px}
+ .stats{padding:7px 0;margin-bottom:12px}
+ nav{gap:5px}
+ nav button{height:28px}
+ details,.foot{margin-top:10px}
+ summary{padding:9px 0}
+}
+@media(max-width:820px){
+ main{display:block;min-height:0;padding:0;max-width:470px}
+ .game{position:relative;top:0;height:calc(100vh - 56px);height:calc(100dvh - 56px - env(safe-area-inset-bottom));min-height:0;width:100%;border-radius:0;box-shadow:none}
+ #mobile{display:flex;align-items:center;justify-content:space-evenly;gap:9px;height:calc(56px + env(safe-area-inset-bottom));padding:7px 10px calc(7px + env(safe-area-inset-bottom))}
+ #choose{flex:1;background:var(--blue);color:white;height:40px;font-size:15px}
+ aside{display:none;position:fixed;inset:0;margin:auto;max-width:470px;z-index:5;overflow:auto;background:#edf9fc;padding:14px clamp(10px,4vw,25px) 25px;overscroll-behavior:contain}
+ body.open aside{display:block}
+ #close{display:grid;margin-left:auto}
+ .brand{font-size:11px}
+ .heading{margin-top:8px}
+ h1{font-size:26px;margin-bottom:10px}
+ .stats{margin-bottom:15px;padding:9px 0}
+ .stats div{font-size:11px}
+ .stats b{font-size:20px}
+ nav{gap:5px 3px}
+ nav button{height:clamp(34px,4.8dvh,44px);font-size:14px;border-radius:8px}
+ .section{font-size:15px}
+ .section small{font-size:12px}
+ #balance th{font-size:11px}
+ #balance button{font-size:13px}
+}
+@media(max-height:510px) and (orientation:landscape){
+ main{max-width:100%;display:flex;justify-content:center;align-items:center}
+ .game{width:calc(100dvh * .62);height:100dvh}
+ #mobile{flex-direction:column;height:auto}
+ #choose{min-height:45px;padding:10px}
+}
+</style>
+</head>
+<body>
+<main>
+  <section class="game" aria-label="Игровое поле">
+    <iframe id="stage" title="Море находок"></iframe>
+    <div id="notice" role="status">Загружаем Океан…</div>
+  </section>
+  <div id="mobile">
+    <button class="square prev" aria-label="Предыдущий уровень"></button>
+    <button id="choose" aria-expanded="false" aria-controls="panel">Выбрать уровень</button>
+    <button class="square next" aria-label="Следующий уровень"></button>
+  </div>
+  <aside id="panel" aria-label="Проверка уровней">
+    <div class="brand">
+      <img alt="" src="data:image/png;base64,%%ICON%%">Океан · Проверка уровней
+      <button id="close" class="square" aria-label="Вернуться к игре"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    </div>
+    <div class="heading">
+      <span class="level" id="number"></span>
+      <div class="row">
+        <button class="prev" title="Предыдущий уровень" aria-label="Предыдущий уровень"></button>
+        <button id="retry" title="Начать заново" aria-label="Начать заново"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 9"/></svg></button>
+        <button class="next" title="Следующий уровень" aria-label="Следующий уровень"></button>
+      </div>
+    </div>
+    <h1 id="title" aria-live="polite"></h1>
+    <div class="stats">
+      <div><b id="time"></b>На 3 звезды</div>
+      <div><b id="actions"></b>Действий</div>
+      <div><b id="merges"></b>Слияний</div>
+      <div><b id="shells"></b>Раковин</div>
+    </div>
+    <div class="section"><span>Выберите уровень</span><small>Новые уровни 11–100</small></div>
+    <nav id="grid" aria-label="Уровни"></nav>
+    <details id="details">
+      <summary>Условия и рецепты</summary>
+      <div id="extra"></div><ul id="recipes"></ul>
+    </details>
+    <details id="progression">
+      <summary>Сложность по десяткам</summary>
+      <p>Показаны средние значения. Слияние и перенос в цель считаются отдельными действиями. Последний столбец показывает время на действие для трёх звёзд.</p>
+      <p>Нажмите на диапазон, чтобы сыграть с его первого уровня.</p>
+      <table id="balance">
+        <thead><tr><th>Уровни</th><th>Действий</th><th>Слияний</th><th>Секунд на<br>действие</th></tr></thead>
+        <tbody id="legs"></tbody>
+      </table>
+    </details>
+    <div class="foot">Тестовые партии не меняют прогресс в основной игре.</div>
+  </aside>
+</main>
+<script type="application/json" id="source">%%GAME%%</script>
+<script>
+const levels=%%LEVELS%%;
+const el=id=>document.getElementById(id);
+const frame=el('stage'), notice=el('notice'), grid=el('grid');
+const values=new Map();
+const memory={
+    get length(){return values.size},
+    getItem:key=>values.get(String(key))??null,
+    setItem:(key,value)=>values.set(String(key),String(value)),
+    removeItem:key=>values.delete(String(key)),
+    clear:()=>values.clear(),
+    key:i=>Array.from(values.keys())[i]??null
+};
+// A bookmark selects a fresh board, even when the file is opened offline.
+function linkedLevel(){
+    const id=Number(location.hash.slice(1));
+    return Number.isInteger(id) && id>=1 && id<=levels.length ? id : 11;
+}
+let current=linkedLevel(), game=null, paused=false;
+function provision(win){
+    Object.defineProperty(win,'localStorage',{value:memory});
+}
+function closePanel(){
+    document.body.classList.remove('open');
+    el('choose').setAttribute('aria-expanded','false');
+    if(paused && game?.dialogs.at(-1)==='pause')game.go('back');
+    paused=false;
+}
+function showPanel(){
+    if(game?.board && !game.dialogs.length && game.saves.state.attempt){
+        game.pause();
+        paused=true;
+    }
+    document.body.classList.add('open');
+    el('choose').setAttribute('aria-expanded','true');
+    grid.children[current-1].focus({preventScroll:true});
+}
+function display(id){
+    current=id;
+    if(location.hash!=='#'+id && (location.hash || id!==11)){
+        history.replaceState(null,'','#'+id);
+    }
+    const level=levels[id-1];
+    el('number').textContent='Уровень '+id+' из '+levels.length;
+    el('choose').textContent='Уровень '+id+' · Выбрать';
+    el('title').textContent=level.name;
+    el('time').textContent=Math.floor(level.seconds/60)+':'+String(level.seconds%60).padStart(2,'0');
+    el('actions').textContent=level.actions;
+    el('merges').textContent=level.recipes.length;
+    el('shells').textContent=level.shells;
+    el('extra').textContent=['В запасе '+level.reserve,'Скрытых тем '+level.hidden,
+        'Двойных замков '+level.doubles].join(' · ');
+    el('recipes').replaceChildren(...level.recipes.map(([a,b,result])=>{
+        const li=document.createElement('li'),out=document.createElement('strong');
+        out.textContent=result;
+        li.append(a+' + '+b+' → ',out);
+        return li;
+    }));
+    document.querySelectorAll('.prev').forEach(button=>button.disabled=id===1);
+    document.querySelectorAll('.next').forEach(button=>button.disabled=id===levels.length);
+    Array.from(grid.children).forEach((button,i)=>button.setAttribute('aria-current',String(i===id-1)));
+    el('legs').querySelectorAll('button').forEach((button,i)=>{
+        button.setAttribute('aria-current',String(Math.floor((id-1)/10)===i+1));
+    });
+}
+function play(id){
+    if(id<1||id>levels.length)return;
+    paused=false;
+    closePanel();
+    display(id);
+    if(!game)return;
+    const old=game.saves.state;
+    memory.clear();
+    for(const [key,value] of Object.entries(levels[id-1].snapshot))memory.setItem(key,value);
+    game.saves=new game.saves.constructor(memory);
+    for(const key of ['sound','vibration']){
+        if(game.saves.state[key]!==old[key])game.saves.apply({type:'toggle',key});
+    }
+    if(game.saves.warning || game.saves.state.open!==id)throw Error('Несовместимая версия уровней');
+    game.go('start',id);
+    frame.contentWindow.focus();
+}
+levels.forEach((level,i)=>{
+    const button=document.createElement('button');
+    button.textContent=i+1;
+    button.title=(i+1)+' · '+level.name;
+    button.setAttribute('aria-label',button.title);
+    if(i<10)button.dataset.intro='';
+    button.onclick=()=>play(i+1);
+    grid.append(button);
+});
+for(let i=10;i<levels.length;i+=10){
+    const list=levels.slice(i,i+10);
+    const total=fn=>list.reduce((sum,l)=>sum+fn(l),0);
+    const actions=total(l=>l.actions);
+    const row=el('legs').insertRow(),header=document.createElement('th');
+    header.scope='row';
+    const button=document.createElement('button');
+    button.textContent=(i+1)+'–'+(i+list.length);
+    button.onclick=()=>play(i+1);
+    header.append(button);
+    row.append(header);
+    const values=[actions/list.length,total(l=>l.recipes.length)/list.length,total(l=>l.seconds)/actions];
+    values.forEach((value,k)=>{
+        const cell=row.insertCell();
+        cell.textContent=value.toFixed(k===2?2:1).replace('.',',');
+        cell.style.setProperty('--progress',Math.min(100,value*100/[17,7,7.5][k])+'%');
+    });
+}
+for(const dir of [-1,1])document.querySelectorAll(dir<0?'.prev':'.next').forEach(button=>{
+    button.innerHTML='<svg viewBox="0 0 24 24"><path d="'+(dir<0?'M15 5l-7 7 7 7':'M9 5l7 7-7 7')+'"/></svg>';
+    button.onclick=()=>play(current+dir);
+});
+el('retry').onclick=()=>play(current);
+el('choose').onclick=showPanel;
+el('close').onclick=closePanel;
+window.addEventListener('hashchange',()=>{
+    const id=linkedLevel();
+    if(id!==current)play(id);
+});
+window.addEventListener('keydown',e=>{if(e.key==='Escape')closePanel()});
+matchMedia('(max-width:820px)').addEventListener('change',closePanel);
+display(current);
+const markup=JSON.parse(el('source').textContent);
+el('source').remove();
+// SystemJS needs the same base as the in-memory resource table in the standalone file.
+const base=document.createElement('base');
+base.href=new URL('.',location.href).href;
+frame.srcdoc=markup.replace('<head>','<head>'+base.outerHTML)
+    .replace('<body>','<body><script>parent.provision(window)<\/script>');
+const ready=setInterval(()=>{
+    const win=frame.contentWindow;
+    const instance=win.cc?.director?.getScene()?.getChildByName('Canvas')?.getComponent('BubbleMatch');
+    if(!instance?.ui)return;
+    clearInterval(ready);
+    if(win.localStorage!==memory)throw Error('Не удалось создать временную партию');
+    game=instance;
+    play(current);
+    notice.hidden=true;
+    setInterval(()=>{
+        const s=game.saves.state;
+        const id=s.attempt?.level||s.result?.level;
+        if(id && id!==current)display(id);
+    },120);
+},85);
+setTimeout(()=>{
+    if(!notice.hidden)notice.textContent='Не удалось загрузить игру. Откройте файл в Chrome или Edge с WebGL.';
+},35000);
+</script>
+</body>
+</html>

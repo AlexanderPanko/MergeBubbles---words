@@ -156,6 +156,23 @@ async function main(){
         '<circle cx="80" cy="87" r="56" fill="url(#dial)" stroke="#9e480e" stroke-width="5"/>'+ticks+
         '<path d="M27 58 Q38 34 60 30" fill="none" stroke="white" stroke-width="6" stroke-linecap="round"/>'+
         '<path d="M80 87L59 70" stroke="#034277" stroke-width="12" stroke-linecap="round"/>');
+    // Distant marine life, deliberately distinct from collectible item icons.
+    // Two free rows above the banner, all profiles face left.
+    x=1030;y=1250;
+    const swimmer=(name,d)=>add('swim-'+name,224,112,d.split(' M').map((part,i)=>
+        '<path fill="white" d="'+(i?'M':'')+part+'"/>').join(''));
+    await swimmer('fish','M5 56Q24 32 52 27L79 7Q114 9 137 30L172 48Q194 29 217 23Q201 55 217 90Q194 84 172 64L137 82Q121 104 96 102L86 87Q32 86 5 56Z');
+    await swimmer('whale','M4 54C13 34 47 24 96 35Q122 41 140 38L148 31L149 39Q178 46 197 26Q173 21 171 6Q192 7 200 17Q208 6 221 5Q219 23 203 29Q176 66 117 71L86 77Q35 86 13 69Z M67 64Q82 91 131 103Q106 76 89 60Z');
+    await swimmer('dolphin','M4 59Q4 54 28 51Q40 31 79 31Q92 14 112 13Q102 27 106 34Q146 42 188 76Q205 65 220 70L197 81Q206 95 201 104Q190 98 184 82Q143 59 99 59Q86 61 74 66Q47 75 28 61Q7 64 4 59Z M61 57Q68 82 96 88L80 57Z');
+    await swimmer('shark','M4 56Q23 39 79 37Q87 18 105 5L110 38L157 49L166 42L168 50L185 53L217 12L201 60L211 93L185 61L116 69L128 100L84 71L38 68Z');
+    x=1030;y=1368;
+    await swimmer('turtle','M8 53Q8 31 39 39L57 47C92 6 154 12 183 57L210 72L175 70L197 88Q172 89 153 72Q117 81 70 68L46 58Q18 67 8 53Z M83 57Q77 90 40 104Q39 81 61 60Z M69 54Q31 14 55 9L90 41Z');
+    await swimmer('ray','M5 54L26 49Q41 35 65 39Q100 36 127 6Q127 32 107 49L218 60L218 62L107 56Q111 86 79 107Q83 81 41 65L27 57L11 62L19 55Z');
+    x=1100;y=1714;
+    await add('swim-jelly',108,148,'<path d="M5 57C0 -10 107 -10 103 57Q88 73 70 60Q55 74 38 60Q20 73 5 57Z" fill="white"/>'+
+        '<path d="M19 54C40 86 1 98 25 123M41 54C58 92 20 97 48 143M63 54C89 84 42 96 68 131M85 54C109 79 70 94 93 114" fill="none" stroke="white" stroke-width="5" stroke-linecap="round"/>');
+    await add('kelp',96,176,'<path fill="white" d="M43 176C53 102 6 75 31 3C34 72 69 83 52 176Z M48 176Q50 132 18 121Q2 112 4 84Q10 96 29 101Q54 104 48 176Z M51 163Q50 106 70 90Q94 64 82 37Q83 56 60 73Q38 96 51 163Z M49 176Q55 128 90 120L71 146L56 176Z"/>');
+    await add('mist',160,160,'<defs><radialGradient id="veil"><stop stop-color="white"/><stop offset=".62" stop-color="white" stop-opacity=".85"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient></defs>'+rect(160,160,0,0,0,'url(#veil)'));
     if(maxY>2048)throw Error('Control sheet overflow');
     const dest=path.join(root,'game','assets');
     await sharp({create:{width:2048,height:maxY,channels:4,background:'#00000000'}})

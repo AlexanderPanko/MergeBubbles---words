@@ -1,4 +1,4 @@
-import { rawItems, done, Item, Level, moves } from './Ocean';
+import { done, Item, Level, moves } from './Ocean';
 import { boardKeys, playable, partner, Attempt, Pair, Point, Positions } from './Rules';
 
 export const WIDTH = 390;
@@ -120,23 +120,38 @@ export class Field {
     age = 0;
     private accumulator = 0;
     constructor(readonly level: Level, a: Attempt, height: number) {
-        this.box = layout(height, rawItems(level).length-level.reserve.length);
-        this.bodies = makeBodies(level, a, this.box);
+        this.box = layout(height, level.openingSize);
+        this.bodies = [];
+        this.sync(a);
+    }
+    sync(a:Attempt) {
+        const updated=makeBodies(this.level,a,this.box);
+        this.bodies.splice(0,this.bodies.length,...updated);
+        const placed=updated.filter(b=>a.positions[b.key]);
+        const incoming=updated.filter(b=>!a.positions[b.key]);
+        if(placed.length && incoming.length) {
+            // Put a refill into free spaces before resolving contact. A merge result
+            // already has the destination bubble's position in the saved attempt.
+            const {top,bottom}=this.box;
+            const spots:Point[]=[];
+            for(let row=0; row<3; row++)for(let col=0; col<3; col++)
+                spots.push({x:WIDTH*(col+.5)/3, y:top+(bottom-top)*(row+.5)/3});
+            for(const b of incoming){
+                const clearance=(spot:Point)=>Math.min(...placed.map(o=>distance(spot,o)));
+                const best=spots.reduce((x,y)=>clearance(x)>=clearance(y)?x:y);
+                b.x=best.x; b.y=best.y;
+                placed.push(b);
+            }
+        }
         this.separate(30);
         // Fall back to the original non-overlapping layout on extreme aspect changes.
         if (this.bodies.some((b,i) => this.bodies.some((o,k) => i !== k && distance(b,o) < b.r+o.r-.1))) {
             for (const b of this.bodies) { b.x = b.home.x; b.y = b.home.y; }
             this.separate(20);
         }
-    }
-    sync(a:Attempt) {
-        const updated=makeBodies(this.level,a,this.box);
-        this.bodies.splice(0,this.bodies.length,...updated);
-        this.separate(30);
-        if(this.bodies.some((b,i)=>this.bodies.some((o,j)=>j!==i&&distance(b,o)<b.r+o.r-1))){
-            for(const b of this.bodies){b.x=b.home.x;b.y=b.home.y;}
-            this.separate(20);
-        }
+        // The shuffled homes only seed a fresh deal. Never pull surviving bubbles
+        // across the board into a different shuffle after each merge or reload.
+        for(const b of this.bodies)b.home={x:b.x,y:b.y};
     }
     private separate(passes: number) {
         const bodies = this.bodies;
